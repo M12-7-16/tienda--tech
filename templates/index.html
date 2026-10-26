@@ -7,7 +7,7 @@
     <div class="card-body p-4">
 
         <h2 class="h4 mb-3">
-            Agregar alumno
+            Agregar producto
         </h2>
 
         <form method="post"
@@ -15,70 +15,29 @@
               class="row g-3">
 
             <div class="col-md-6">
-
-                <label for="nombre"
-                       class="form-label">
-                    Nombre completo
-                </label>
-
-                <input id="nombre"
-                       name="nombre"
-                       class="form-control"
-                       required
-                       maxlength="80"
-                       placeholder="Ejemplo: Ana López">
-
+                <label for="nombre" class="form-label">Producto</label>
+                <input id="nombre" name="nombre" class="form-control"
+                required maxlength="80" placeholder="Ejemplo: Crema facial">
             </div>
-
             <div class="col-md-3">
-
-                <label for="grupo"
-                       class="form-label">
-                    Grupo
-                </label>
-
-                <input id="grupo"
-                       name="grupo"
-                       class="form-control"
-                       required
-                       maxlength="20"
-                       placeholder="Ejemplo: 501">
-
+                <label for="categoria" class="form-label">Categoría</label>
+                <input id="categoria" name="categoria" class="form-control"
+                required maxlength="20" placeholder="Ejemplo: Cuidado facial">
             </div>
-
             <div class="col-md-3">
-
-                <label for="turno"
-                       class="form-label">
-                    Turno
-                </label>
-
-                <select id="turno"
-                        name="turno"
-                        class="form-select"
-                        required>
-
-                    <option value="">
-                        Selecciona
-                    </option>
-
-                    <option value="Matutino">
-                        Matutino
-                    </option>
-
-                    <option value="Vespertino">
-                        Vespertino
-                    </option>
-
+                <label for="estado" class="form-label">Estado</label>
+                <select id="estado" name="estado" class="form-select" required>
+                    <option value="">Selecciona</option>
+                    <option value="Disponible">Disponible</option>
+                    <option value="Agotado">Agotado</option>
                 </select>
-
             </div>
 
             <div class="col-12 d-flex gap-2 flex-wrap">
 
                 <button type="submit"
                         class="btn btn-success">
-                    Guardar alumno
+                    Guardar producto
                 </button>
 
                 <button type="reset"
@@ -101,7 +60,7 @@
 
         <h2 class="h4 mb-3">
 
-            Alumnos registrados
+            Productos registrados
 
             <span class="badge text-bg-primary">
                 {{ alumnos|length }}
@@ -114,7 +73,7 @@
             <table class="table table-striped table-hover align-middle">
 
                 <caption>
-                    Lista de alumnos del registro escolar
+                    Catálogo de electro tech
                 </caption>
 
                 <thead class="table-light">
@@ -122,15 +81,15 @@
                     <tr>
 
                         <th scope="col">
-                            Nombre
+                            Producto
                         </th>
 
                         <th scope="col">
-                            Grupo
+                            Categoría
                         </th>
 
                         <th scope="col">
-                            Turno
+                            Estado
                         </th>
 
                         <th scope="col">
@@ -152,11 +111,11 @@
                         </td>
 
                         <td>
-                            {{ alumno.grupo }}
+                            {{ alumno.categoria }}
                         </td>
 
                         <td>
-                            {{ alumno.get('turno', 'Sin asignar') }}
+                            {{ alumno.get('estado', 'Sin asignar') }}
                         </td>
 
                         <td>
@@ -192,7 +151,7 @@
                         <td colspan="4"
                             class="text-center text-secondary py-4">
 
-                            Todavía no hay alumnos.
+                            Todavía no hay productos.
                             Agrega el primero.
 
                         </td>
