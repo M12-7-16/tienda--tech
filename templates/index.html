@@ -17,12 +17,12 @@
             <div class="col-md-6">
                 <label for="nombre" class="form-label">Producto</label>
                 <input id="nombre" name="nombre" class="form-control"
-                required maxlength="80" placeholder="Ejemplo: Crema facial">
+                required maxlength="80" placeholder="Ejemplo: Memoria RAM">
             </div>
             <div class="col-md-3">
                 <label for="categoria" class="form-label">Categoría</label>
                 <input id="categoria" name="categoria" class="form-control"
-                required maxlength="20" placeholder="Ejemplo: Cuidado facial">
+                required maxlength="20" placeholder="Ejemplo: Componentes electrónicos">
             </div>
             <div class="col-md-3">
                 <label for="estado" class="form-label">Estado</label>
@@ -129,7 +129,7 @@
 
                                 <form method="post"
                                       action="{{ url_for('eliminar', id=alumno._id) }}"
-                                      onsubmit="return confirm('¿Eliminar este alumno?');">
+                                      onsubmit="return confirm('¿Eliminar este producto?');">
 
                                     <button type="submit"
                                             class="btn btn-outline-danger btn-sm">
