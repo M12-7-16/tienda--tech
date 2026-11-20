@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+
+{% block contenido %}
+
+<section class="card shadow-sm">
+    <div class="card-body p-4">
+        <h2 class="h4 mb-3">Carrito y reservas temporales</h2>
+        <p id="estado-reservas" role="status" aria-live="polite">
+            Preparando tu folio de visitante…
+        </p>
+        <ul id="lista-reservas" class="list-group"></ul>
+        <a class="btn btn-outline-primary mt-3"
+           href="{{ url_for('inicio') }}#lista">
+            Volver al catálogo
+        </a>
+    </div>
+</section>
+
+<script src="{{ url_for('static', filename='reservas.js') }}" defer></script>
+
+{% endblock %}
