@@ -35,7 +35,7 @@
             <div class="col-md-3">
                 <label for="existencias" class="form-label">Existencias</label>
                 <input id="existencias" name="existencias" type="number"
-                       class="form-control" required min="0" step="1" value="0">
+                       class="form-control" required min="0" step="1" value="10">
             </div>
 
             <div class="col-12 d-flex gap-2 flex-wrap">
@@ -149,14 +149,22 @@
 
                         <td>
                             <span data-disponibles="{{ alumno._id }}">
-                                {{ alumno.get('existencias', 0) - alumno.get('reservadas', 0) }}
+                                {{ alumno.get('disponibles', 0) }}
                             </span>
                         </td>
 
                         <td>
+                            {% set disponibles = alumno.get('disponibles', 0) %}
+                            <small class="d-block text-secondary"
+                                   data-mensaje-disponibilidad="{{ alumno._id }}">
+                                {% if disponibles < 1 %}
+                                    Sin disponibilidad temporal
+                                {% elif alumno.get('estado') != 'Disponible' %}
+                                    Agotado
+                                {% endif %}
+                            </small>
                             <form class="d-flex gap-2 reservar-formulario"
                                   data-producto-id="{{ alumno._id }}">
-                                {% set disponibles = alumno.get('existencias', 0) - alumno.get('reservadas', 0) %}
                                 <label class="visually-hidden"
                                        for="cantidad-{{ alumno._id }}">
                                     Cantidad de {{ alumno.nombre }}
@@ -165,10 +173,11 @@
                                        class="form-control form-control-sm"
                                        name="cantidad" type="number" min="1"
                                        max="{{ disponibles }}" value="1"
-                                       required {% if disponibles < 1 %}disabled{% endif %}>
+                                       required
+                                       {% if disponibles < 1 or alumno.get('estado') != 'Disponible' %}disabled{% endif %}>
                                 <button class="btn btn-success btn-sm"
                                         type="submit"
-                                        {% if disponibles < 1 %}disabled{% endif %}>
+                                        {% if disponibles < 1 or alumno.get('estado') != 'Disponible' %}disabled{% endif %}>
                                     Reservar
                                 </button>
                             </form>

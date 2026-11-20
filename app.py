@@ -30,6 +30,53 @@ _inicializacion_lock = Lock()
 _base_datos_inicializada = False
 
 
+def consolidar_reservas_repetidas():
+    grupos = reservas.aggregate([
+        {"$match": {"estado": "activa"}},
+        {
+            "$group": {
+                "_id": {
+                    "reserva_id": "$reserva_id",
+                    "producto_id": "$producto_id",
+                },
+                "ids": {"$push": "$_id"},
+            }
+        },
+        {"$match": {"$expr": {"$gt": [{"$size": "$ids"}, 1]}}},
+    ])
+    for grupo in grupos:
+        ids = grupo["ids"]
+
+        def consolidar(sesion):
+            repetidas = list(
+                reservas.find(
+                    {"_id": {"$in": ids}, "estado": "activa"},
+                    session=sesion,
+                )
+            )
+            if len(repetidas) < 2:
+                return
+            conservar = repetidas[0]
+            reservas.update_one(
+                {"_id": conservar["_id"]},
+                {
+                    "$set": {
+                        "cantidad": sum(item["cantidad"] for item in repetidas),
+                        "creada_en": min(item["creada_en"] for item in repetidas),
+                        "vence_en": max(item["vence_en"] for item in repetidas),
+                    }
+                },
+                session=sesion,
+            )
+            reservas.delete_many(
+                {"_id": {"$in": [item["_id"] for item in repetidas[1:]]}},
+                session=sesion,
+            )
+
+        with cliente.start_session() as sesion:
+            sesion.with_transaction(consolidar)
+
+
 def inicializar_base_datos():
     global _base_datos_inicializada
     if _base_datos_inicializada:
@@ -45,15 +92,25 @@ def inicializar_base_datos():
                 except CollectionInvalid:
                     if nombre not in base_datos.list_collection_names():
                         raise
+        consolidar_reservas_repetidas()
+        reservas.create_index(
+            [("reserva_id", 1), ("producto_id", 1)],
+            unique=True,
+        )
         reservas.create_index([("estado", 1), ("vence_en", 1)])
         reservas.create_index([("reserva_id", 1), ("estado", 1)])
+        reservas.create_index("vence_en")
         pedidos.create_index("reserva_id")
         alumnos.update_many(
-            {"existencias": {"$in": [None]}},
-            {"$set": {"existencias": 0}},
+            {"existencias": {"$exists": False}},
+            {"$set": {"existencias": 10, "reservadas": 0}},
         )
         alumnos.update_many(
-            {"reservadas": {"$in": [None]}},
+            {"existencias": None},
+            {"$set": {"existencias": 10, "reservadas": 0}},
+        )
+        alumnos.update_many(
+            {"reservadas": None},
             {"$set": {"reservadas": 0}},
         )
         _base_datos_inicializada = True
@@ -110,7 +167,12 @@ def liberar_reservas_vencidas():
 
 @app.before_request
 def limpiar_reservas_vencidas():
-    if request.path == "/" or request.path.startswith("/api/reservas"):
+    if (
+        request.path == "/"
+        or request.path == "/carrito"
+        or request.path.startswith("/api/reservas")
+        or request.path.startswith("/api/productos")
+    ):
         liberar_reservas_vencidas()
 
 
@@ -165,7 +227,7 @@ def reserva_json(reserva):
     }
 
 
-def leer_formulario(datos=None, existencias_actuales=0):
+def leer_formulario(datos=None, existencias_actuales=10):
     if datos is None:
         datos = request.form
     campos = ("nombre", "categoria", "estado")
@@ -217,7 +279,19 @@ def buscar_alumno(id):
 @app.route("/")
 def inicio():
     lista = list(alumnos.find().sort("nombre", 1))
+    for producto in lista:
+        producto["disponibles"] = max(
+            0,
+            int(producto.get("existencias", 0))
+            - int(producto.get("reservadas", 0)),
+        )
     return render_template("index.html", alumnos=lista)
+
+
+@app.route("/carrito")
+def ver_carrito():
+    return render_template("carrito.html")
+
 
 @app.route("/agregar", methods=["POST"])
 def agregar():
@@ -301,20 +375,18 @@ def api_reservas():
         abort(400, description="La clave del producto no es válida.")
     producto_object_id = ObjectId(producto_id)
     ahora = ahora_utc()
-    documento = {
-        "_id": ObjectId(),
+    filtro_reserva = {
         "reserva_id": reserva_id,
         "producto_id": producto_object_id,
-        "cantidad": cantidad,
-        "estado": "activa",
-        "creada_en": ahora,
-        "vence_en": ahora + timedelta(minutes=DURACION_RESERVA_MINUTOS),
     }
+    nueva_reserva_id = ObjectId()
+    vence_en = ahora + timedelta(minutes=DURACION_RESERVA_MINUTOS)
 
     def reservar(sesion):
         resultado = alumnos.update_one(
             {
                 "_id": producto_object_id,
+                "estado": "Disponible",
                 "$expr": {
                     "$gte": [
                         {"$subtract": ["$existencias", "$reservadas"]},
@@ -326,15 +398,28 @@ def api_reservas():
             session=sesion,
         )
         if resultado.modified_count != 1:
-            return False
-        reservas.insert_one(documento, session=sesion)
-        return True
+            return None
+        reservas.update_one(
+            filtro_reserva,
+            {
+                "$inc": {"cantidad": cantidad},
+                "$set": {"estado": "activa", "vence_en": vence_en},
+                "$setOnInsert": {
+                    "_id": nueva_reserva_id,
+                    "creada_en": ahora,
+                },
+            },
+            upsert=True,
+            session=sesion,
+        )
+        return reservas.find_one(filtro_reserva, session=sesion)
 
-    if not ejecutar_transaccion(reservar):
+    reserva = ejecutar_transaccion(reservar)
+    if reserva is None:
         if alumnos.find_one({"_id": producto_object_id}) is None:
             abort(404, description="Este producto ya no existe.")
-        abort(409, description="Otra persona lo reservó primero o no hay suficientes unidades.")
-    return jsonify(reserva_json(documento)), 201
+        abort(409, description="El producto no está disponible o no hay suficientes unidades.")
+    return jsonify(reserva_json(reserva)), 201
 
 
 @app.route("/api/reservas/<id>/cancelar", methods=["POST"])
@@ -459,11 +544,11 @@ def producto_json(producto):
         "estado": producto["estado"],
         "existencias": existencias,
         "reservadas": reservadas,
-        "disponibles": existencias - reservadas,
+        "disponibles": max(0, existencias - reservadas),
     }
 
 
-def leer_json(existencias_actuales=0):
+def leer_json(existencias_actuales=10):
     datos = request.get_json(silent=True)
     if not isinstance(datos, dict):
         abort(400, description="Envía un objeto JSON válido.")

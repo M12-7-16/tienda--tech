@@ -94,6 +94,18 @@
             const formulario = document.querySelector(
                 `[data-producto-id="${producto.id}"]`
             );
+            const mensaje = document.querySelector(
+                `[data-mensaje-disponibilidad="${producto.id}"]`
+            );
+            if (mensaje) {
+                if (producto.disponibles < 1) {
+                    mensaje.textContent = "Sin disponibilidad temporal";
+                } else if (producto.estado !== "Disponible") {
+                    mensaje.textContent = "Agotado";
+                } else {
+                    mensaje.textContent = "";
+                }
+            }
             if (formulario) {
                 const cantidad = formulario.elements.cantidad;
                 const boton = formulario.querySelector("button");
@@ -101,8 +113,10 @@
                 if (Number(cantidad.value) > producto.disponibles) {
                     cantidad.value = Math.max(producto.disponibles, 1);
                 }
-                cantidad.disabled = producto.disponibles < 1;
-                boton.disabled = producto.disponibles < 1;
+                const noDisponible = producto.disponibles < 1
+                    || producto.estado !== "Disponible";
+                cantidad.disabled = noDisponible;
+                boton.disabled = noDisponible;
             }
         }
     }
@@ -111,6 +125,12 @@
         await cargarReservas();
         await actualizarDisponibilidad();
     }
+
+    setInterval(() => {
+        actualizarDisponibilidad().catch((error) => {
+            mostrarMensaje(error.message, true);
+        });
+    }, 5000);
 
     document.addEventListener("submit", async (evento) => {
         const formulario = evento.target.closest(".reservar-formulario");
