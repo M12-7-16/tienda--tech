@@ -1,9 +1,11 @@
 from flask import Flask, render_template, request, redirect, url_for, abort, jsonify
 from pymongo import MongoClient
-from pymongo.errors import PyMongoError
+from pymongo.errors import CollectionInvalid, PyMongoError
 from bson import ObjectId
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import os
+from threading import Lock
+import uuid
 
 app = Flask(__name__)
 
@@ -13,12 +15,157 @@ if not mongo_uri:
         raise RuntimeError("Configura MONGO_URI en Render.")
     mongo_uri = "mongodb://127.0.0.1:27017/"
 
-cliente = MongoClient(mongo_uri, serverSelectionTimeoutMS=10000)
+cliente = MongoClient(
+    mongo_uri,
+    serverSelectionTimeoutMS=10000,
+    tz_aware=True,
+)
 base_datos = cliente["base_tech"]
 alumnos = base_datos["productos"]
+reservas = base_datos["reservas"]
+pedidos = base_datos["pedidos"]
+DURACION_RESERVA_MINUTOS = 5
+
+_inicializacion_lock = Lock()
+_base_datos_inicializada = False
 
 
-def leer_formulario(datos=None):
+def inicializar_base_datos():
+    global _base_datos_inicializada
+    if _base_datos_inicializada:
+        return
+    with _inicializacion_lock:
+        if _base_datos_inicializada:
+            return
+        nombres_colecciones = base_datos.list_collection_names()
+        for nombre in ("reservas", "pedidos"):
+            if nombre not in nombres_colecciones:
+                try:
+                    base_datos.create_collection(nombre)
+                except CollectionInvalid:
+                    if nombre not in base_datos.list_collection_names():
+                        raise
+        reservas.create_index([("estado", 1), ("vence_en", 1)])
+        reservas.create_index([("reserva_id", 1), ("estado", 1)])
+        pedidos.create_index("reserva_id")
+        alumnos.update_many(
+            {"existencias": {"$in": [None]}},
+            {"$set": {"existencias": 0}},
+        )
+        alumnos.update_many(
+            {"reservadas": {"$in": [None]}},
+            {"$set": {"reservadas": 0}},
+        )
+        _base_datos_inicializada = True
+
+
+inicializar_base_datos()
+
+
+def ahora_utc():
+    return datetime.now(timezone.utc)
+
+
+def ejecutar_transaccion(operacion):
+    with cliente.start_session() as sesion:
+        return sesion.with_transaction(operacion)
+
+
+def liberar_reservas_vencidas():
+    vencidas = list(
+        reservas.find({
+            "estado": "activa",
+            "vence_en": {"$lte": ahora_utc()},
+        })
+    )
+    for reserva in vencidas:
+        def liberar(sesion):
+            actual = reservas.find_one(
+                {
+                    "_id": reserva["_id"],
+                    "estado": "activa",
+                    "vence_en": {"$lte": ahora_utc()},
+                },
+                session=sesion,
+            )
+            if actual is None:
+                return
+            resultado = alumnos.update_one(
+                {
+                    "_id": actual["producto_id"],
+                    "reservadas": {"$gte": actual["cantidad"]},
+                },
+                {"$inc": {"reservadas": -actual["cantidad"]}},
+                session=sesion,
+            )
+            if resultado.modified_count != 1:
+                raise RuntimeError("No se pudo liberar el inventario de una reserva vencida.")
+            reservas.delete_one(
+                {"_id": actual["_id"], "estado": "activa"},
+                session=sesion,
+            )
+
+        ejecutar_transaccion(liberar)
+
+
+@app.before_request
+def limpiar_reservas_vencidas():
+    if request.path == "/" or request.path.startswith("/api/reservas"):
+        liberar_reservas_vencidas()
+
+
+def obtener_reserva_id():
+    reserva_id = request.headers.get("X-Reserva-Id", "")
+    if len(reserva_id) != 32 or any(
+        caracter not in "0123456789abcdef" for caracter in reserva_id
+    ):
+        abort(400, description="El folio de visitante no es válido.")
+    return reserva_id
+
+
+def leer_cantidad(datos):
+    cantidad = datos.get("cantidad") if isinstance(datos, dict) else None
+    if isinstance(cantidad, bool):
+        abort(400, description="La cantidad debe ser un entero positivo.")
+    if isinstance(cantidad, str):
+        cantidad = cantidad.strip()
+        if not cantidad.isdecimal():
+            abort(400, description="La cantidad debe ser un entero positivo.")
+        cantidad = int(cantidad)
+    if not isinstance(cantidad, int) or cantidad < 1:
+        abort(400, description="La cantidad debe ser un entero positivo.")
+    return cantidad
+
+
+def buscar_reserva_id(id):
+    if not ObjectId.is_valid(id):
+        abort(404, description="La reserva no existe o ya no está activa.")
+    reserva = reservas.find_one({
+        "_id": ObjectId(id),
+        "reserva_id": obtener_reserva_id(),
+        "estado": "activa",
+        "vence_en": {"$gt": ahora_utc()},
+    })
+    if reserva is None:
+        abort(404, description="La reserva no existe o ya no está activa.")
+    return reserva
+
+
+def reserva_json(reserva):
+    producto = alumnos.find_one({"_id": reserva["producto_id"]})
+    return {
+        "id": str(reserva["_id"]),
+        "reserva_id": reserva["reserva_id"],
+        "producto_id": str(reserva["producto_id"]),
+        "producto": producto["nombre"] if producto else "Producto",
+        "cantidad": reserva["cantidad"],
+        "estado": reserva["estado"],
+        "creada_en": reserva["creada_en"].isoformat(),
+        "vence_en": reserva["vence_en"].isoformat(),
+    }
+
+
+def leer_formulario(datos=None, existencias_actuales=0):
     if datos is None:
         datos = request.form
     campos = ("nombre", "categoria", "estado")
@@ -33,7 +180,30 @@ def leer_formulario(datos=None):
         abort(400, description="Máximo: nombre 80 y categoría 20.")
     if estado not in ["Disponible", "Agotado"]:
         abort(400, description="Selecciona un estado válido.")
-    return {"nombre": nombre, "categoria": categoria, "estado": estado}
+    existencias = datos.get("existencias", existencias_actuales)
+    if isinstance(existencias, str):
+        existencias = existencias.strip()
+        if not existencias.isdecimal():
+            abort(400, description="Las existencias deben ser un entero no negativo.")
+        existencias = int(existencias)
+    elif isinstance(existencias, bool) or not isinstance(existencias, int):
+        abort(400, description="Las existencias deben ser un entero no negativo.")
+    if existencias < 0:
+        abort(400, description="Las existencias deben ser un entero no negativo.")
+    return {
+        "nombre": nombre,
+        "categoria": categoria,
+        "estado": estado,
+        "existencias": existencias,
+    }
+
+
+def validar_existencias_reservadas(datos, alumno):
+    if datos["existencias"] < alumno.get("reservadas", 0):
+        abort(
+            400,
+            description="Las existencias no pueden ser menores que las unidades reservadas.",
+        )
 
 def buscar_alumno(id):
     if not ObjectId.is_valid(id):
@@ -43,6 +213,7 @@ def buscar_alumno(id):
         abort(404, description="Este producto ya no existe.")
     return alumno
 
+
 @app.route("/")
 def inicio():
     lista = list(alumnos.find().sort("nombre", 1))
@@ -51,6 +222,7 @@ def inicio():
 @app.route("/agregar", methods=["POST"])
 def agregar():
     datos = leer_formulario()
+    datos["reservadas"] = 0
     alumnos.insert_one(datos)
     return redirect(url_for("inicio"))
 
@@ -58,15 +230,31 @@ def agregar():
 def editar(id):
     alumno = buscar_alumno(id)
     if request.method == "POST":
-        datos = leer_formulario()
-        alumnos.update_one({"_id": alumno["_id"]}, {"$set": datos})
+        datos = leer_formulario(existencias_actuales=alumno.get("existencias", 0))
+        validar_existencias_reservadas(datos, alumno)
+        resultado = alumnos.update_one(
+            {
+                "_id": alumno["_id"],
+                "$expr": {"$gte": [datos["existencias"], "$reservadas"]},
+            },
+            {"$set": datos},
+        )
+        if resultado.matched_count != 1:
+            abort(409, description="Las existencias cambiaron y no pueden quedar por debajo de las unidades reservadas.")
         return redirect(url_for("inicio"))
     return render_template("editar.html", alumno=alumno)
 
 @app.route("/eliminar/<id>", methods=["POST"])
 def eliminar(id):
     alumno = buscar_alumno(id)
-    alumnos.delete_one({"_id": alumno["_id"]})
+    if alumno.get("reservadas", 0):
+        abort(400, description="No se puede eliminar un producto con unidades reservadas.")
+    resultado = alumnos.delete_one({
+        "_id": alumno["_id"],
+        "reservadas": 0,
+    })
+    if resultado.deleted_count != 1:
+        abort(409, description="No se puede eliminar un producto con unidades reservadas.")
     return redirect(url_for("inicio"))
 
 @app.errorhandler(PyMongoError)
@@ -79,12 +267,181 @@ def error_mongo(error):
 @app.errorhandler(400)
 @app.errorhandler(404)
 @app.errorhandler(405)
+@app.errorhandler(409)
 def error_peticion(error):
     if request.path.startswith("/api/"):
         return jsonify({"error": error.description}), error.code
     return render_template(
         "error.html", mensaje=error.description
     ), error.code
+
+
+@app.route("/api/reservas/visitante", methods=["POST"])
+def api_reserva_visitante():
+    return jsonify({"reserva_id": uuid.uuid4().hex}), 201
+
+
+@app.route("/api/reservas", methods=["GET", "POST"])
+def api_reservas():
+    reserva_id = obtener_reserva_id()
+    if request.method == "GET":
+        lista = reservas.find({
+            "reserva_id": reserva_id,
+            "estado": "activa",
+            "vence_en": {"$gt": ahora_utc()},
+        }).sort("creada_en", 1)
+        return jsonify([reserva_json(reserva) for reserva in lista])
+
+    datos = request.get_json(silent=True)
+    if not isinstance(datos, dict):
+        abort(400, description="Envía un objeto JSON válido.")
+    cantidad = leer_cantidad(datos)
+    producto_id = datos.get("producto_id")
+    if not isinstance(producto_id, str) or not ObjectId.is_valid(producto_id):
+        abort(400, description="La clave del producto no es válida.")
+    producto_object_id = ObjectId(producto_id)
+    ahora = ahora_utc()
+    documento = {
+        "_id": ObjectId(),
+        "reserva_id": reserva_id,
+        "producto_id": producto_object_id,
+        "cantidad": cantidad,
+        "estado": "activa",
+        "creada_en": ahora,
+        "vence_en": ahora + timedelta(minutes=DURACION_RESERVA_MINUTOS),
+    }
+
+    def reservar(sesion):
+        resultado = alumnos.update_one(
+            {
+                "_id": producto_object_id,
+                "$expr": {
+                    "$gte": [
+                        {"$subtract": ["$existencias", "$reservadas"]},
+                        cantidad,
+                    ]
+                },
+            },
+            {"$inc": {"reservadas": cantidad}},
+            session=sesion,
+        )
+        if resultado.modified_count != 1:
+            return False
+        reservas.insert_one(documento, session=sesion)
+        return True
+
+    if not ejecutar_transaccion(reservar):
+        if alumnos.find_one({"_id": producto_object_id}) is None:
+            abort(404, description="Este producto ya no existe.")
+        abort(409, description="Otra persona lo reservó primero o no hay suficientes unidades.")
+    return jsonify(reserva_json(documento)), 201
+
+
+@app.route("/api/reservas/<id>/cancelar", methods=["POST"])
+def api_cancelar_reserva(id):
+    reserva = buscar_reserva_id(id)
+
+    def cancelar(sesion):
+        actual = reservas.find_one(
+            {
+                "_id": reserva["_id"],
+                "reserva_id": reserva["reserva_id"],
+                "estado": "activa",
+                "vence_en": {"$gt": ahora_utc()},
+            },
+            session=sesion,
+        )
+        if actual is None:
+            return False
+        resultado = alumnos.update_one(
+            {
+                "_id": actual["producto_id"],
+                "reservadas": {"$gte": actual["cantidad"]},
+            },
+            {"$inc": {"reservadas": -actual["cantidad"]}},
+            session=sesion,
+        )
+        if resultado.modified_count != 1:
+            raise RuntimeError("No se pudo liberar el inventario de la reserva.")
+        reservas.delete_one(
+            {"_id": actual["_id"], "estado": "activa"},
+            session=sesion,
+        )
+        return True
+
+    if not ejecutar_transaccion(cancelar):
+        abort(404, description="La reserva ya no está activa.")
+    return "", 204
+
+
+@app.route("/api/reservas/<id>/confirmar", methods=["POST"])
+def api_confirmar_reserva(id):
+    reserva = buscar_reserva_id(id)
+    producto_nombre = reserva_json(reserva)["producto"]
+    pedido_id = ObjectId()
+    creado_en = ahora_utc()
+
+    def confirmar(sesion):
+        actual = reservas.find_one(
+            {
+                "_id": reserva["_id"],
+                "reserva_id": reserva["reserva_id"],
+                "estado": "activa",
+                "vence_en": {"$gt": ahora_utc()},
+            },
+            session=sesion,
+        )
+        if actual is None:
+            return False
+        producto = alumnos.find_one(
+            {"_id": actual["producto_id"]},
+            session=sesion,
+        )
+        if producto is None:
+            return False
+        resultado = alumnos.update_one(
+            {
+                "_id": actual["producto_id"],
+                "existencias": {"$gte": actual["cantidad"]},
+                "reservadas": {"$gte": actual["cantidad"]},
+            },
+            {
+                "$inc": {
+                    "existencias": -actual["cantidad"],
+                    "reservadas": -actual["cantidad"],
+                }
+            },
+            session=sesion,
+        )
+        if resultado.modified_count != 1:
+            return False
+        pedidos.insert_one(
+            {
+                "_id": pedido_id,
+                "reserva_id": actual["reserva_id"],
+                "producto_id": actual["producto_id"],
+                "producto": producto["nombre"],
+                "cantidad": actual["cantidad"],
+                "estado": "confirmado",
+                "creada_en": creado_en,
+            },
+            session=sesion,
+        )
+        reservas.delete_one(
+            {"_id": actual["_id"], "estado": "activa"},
+            session=sesion,
+        )
+        return True
+
+    if not ejecutar_transaccion(confirmar):
+        abort(409, description="La reserva venció o ya no se puede confirmar.")
+    return jsonify({
+        "pedido_id": str(pedido_id),
+        "producto": producto_nombre,
+        "cantidad": reserva["cantidad"],
+        "estado": "confirmado",
+    }), 201
+
 
 @app.route("/ayuda")
 def ayuda():
@@ -93,25 +450,31 @@ def ayuda():
 
 
 def producto_json(producto):
+    existencias = producto.get("existencias", 0)
+    reservadas = producto.get("reservadas", 0)
     return {
         "id": str(producto["_id"]),
         "nombre": producto["nombre"],
         "categoria": producto["categoria"],
-        "estado": producto["estado"]
+        "estado": producto["estado"],
+        "existencias": existencias,
+        "reservadas": reservadas,
+        "disponibles": existencias - reservadas,
     }
 
 
-def leer_json():
+def leer_json(existencias_actuales=0):
     datos = request.get_json(silent=True)
     if not isinstance(datos, dict):
         abort(400, description="Envía un objeto JSON válido.")
-    return leer_formulario(datos)
+    return leer_formulario(datos, existencias_actuales)
 
 
 @app.route("/api/productos", methods=["GET", "POST"])
 def api_productos():
     if request.method == "POST":
         datos = leer_json()
+        datos["reservadas"] = 0
         resultado = alumnos.insert_one(datos)
         producto = buscar_alumno(str(resultado.inserted_id))
         return jsonify(producto_json(producto)), 201
@@ -123,11 +486,25 @@ def api_productos():
 def api_producto(id):
     producto = buscar_alumno(id)
     if request.method == "PUT":
-        datos = leer_json()
-        alumnos.update_one({"_id": producto["_id"]}, {"$set": datos})
+        datos = leer_json(producto.get("existencias", 0))
+        validar_existencias_reservadas(datos, producto)
+        resultado = alumnos.update_one(
+            {
+                "_id": producto["_id"],
+                "$expr": {"$gte": [datos["existencias"], "$reservadas"]},
+            },
+            {"$set": datos},
+        )
+        if resultado.matched_count != 1:
+            abort(409, description="Las existencias cambiaron y no pueden quedar por debajo de las unidades reservadas.")
         return jsonify(producto_json(buscar_alumno(id)))
     if request.method == "DELETE":
-        alumnos.delete_one({"_id": producto["_id"]})
+        resultado = alumnos.delete_one({
+            "_id": producto["_id"],
+            "reservadas": 0,
+        })
+        if resultado.deleted_count != 1:
+            abort(409, description="No se puede eliminar un producto con unidades reservadas.")
         return "", 204
     return jsonify(producto_json(producto))
 

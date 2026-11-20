@@ -32,6 +32,11 @@
                     <option value="Agotado">Agotado</option>
                 </select>
             </div>
+            <div class="col-md-3">
+                <label for="existencias" class="form-label">Existencias</label>
+                <input id="existencias" name="existencias" type="number"
+                       class="form-control" required min="0" step="1" value="0">
+            </div>
 
             <div class="col-12 d-flex gap-2 flex-wrap">
 
@@ -93,6 +98,22 @@
                         </th>
 
                         <th scope="col">
+                            Existencias
+                        </th>
+
+                        <th scope="col">
+                            Reservadas
+                        </th>
+
+                        <th scope="col">
+                            Disponibles
+                        </th>
+
+                        <th scope="col">
+                            Reservar
+                        </th>
+
+                        <th scope="col">
                             Acciones
                         </th>
 
@@ -116,6 +137,41 @@
 
                         <td>
                             {{ alumno.get('estado', 'Sin asignar') }}
+                        </td>
+
+                        <td>
+                            {{ alumno.get('existencias', 0) }}
+                        </td>
+
+                        <td>
+                            {{ alumno.get('reservadas', 0) }}
+                        </td>
+
+                        <td>
+                            <span data-disponibles="{{ alumno._id }}">
+                                {{ alumno.get('existencias', 0) - alumno.get('reservadas', 0) }}
+                            </span>
+                        </td>
+
+                        <td>
+                            <form class="d-flex gap-2 reservar-formulario"
+                                  data-producto-id="{{ alumno._id }}">
+                                {% set disponibles = alumno.get('existencias', 0) - alumno.get('reservadas', 0) %}
+                                <label class="visually-hidden"
+                                       for="cantidad-{{ alumno._id }}">
+                                    Cantidad de {{ alumno.nombre }}
+                                </label>
+                                <input id="cantidad-{{ alumno._id }}"
+                                       class="form-control form-control-sm"
+                                       name="cantidad" type="number" min="1"
+                                       max="{{ disponibles }}" value="1"
+                                       required {% if disponibles < 1 %}disabled{% endif %}>
+                                <button class="btn btn-success btn-sm"
+                                        type="submit"
+                                        {% if disponibles < 1 %}disabled{% endif %}>
+                                    Reservar
+                                </button>
+                            </form>
                         </td>
 
                         <td>
@@ -148,7 +204,7 @@
 
                     <tr>
 
-                        <td colspan="4"
+                        <td colspan="8"
                             class="text-center text-secondary py-4">
 
                             Todavía no hay productos.
@@ -169,5 +225,17 @@
     </div>
 
 </section>
+
+<section id="mis-reservas" class="card shadow-sm mt-4">
+    <div class="card-body p-4">
+        <h2 class="h4 mb-3">Mis reservas temporales</h2>
+        <p id="estado-reservas" role="status" aria-live="polite">
+            Preparando tu folio de visitante…
+        </p>
+        <ul id="lista-reservas" class="list-group"></ul>
+    </div>
+</section>
+
+<script src="{{ url_for('static', filename='reservas.js') }}" defer></script>
 
 {% endblock %}

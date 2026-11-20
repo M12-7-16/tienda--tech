@@ -39,6 +39,16 @@
                             {% endfor %}
                         </select>
                     </div>
+                    <div class="mb-3">
+                        <label for="existencias" class="form-label">Existencias</label>
+                        <input id="existencias" name="existencias" type="number"
+                               class="form-control" required min="0" step="1"
+                               value="{{ alumno.get('existencias', 0) }}">
+                        <div class="form-text">
+                            Reservadas: {{ alumno.get('reservadas', 0) }}.
+                            Las existencias no pueden ser menores que esta cantidad.
+                        </div>
+                    </div>
 
                     <div class="d-flex gap-2 flex-wrap">
 
