@@ -117,20 +117,17 @@ def inicializar_base_datos():
         pedidos.create_index("reserva_id")
         alumnos.update_many(
             {"existencias": {"$exists": False}},
-            {"$set": {"existencias": 10, "reservadas": 0}},
+            {"$set": {"existencias": 0, "reservadas": 0}},
         )
         alumnos.update_many(
             {"existencias": None},
-            {"$set": {"existencias": 10, "reservadas": 0}},
+            {"$set": {"existencias": 0, "reservadas": 0}},
         )
         alumnos.update_many(
             {"reservadas": None},
             {"$set": {"reservadas": 0}},
         )
         _base_datos_inicializada = True
-
-
-inicializar_base_datos()
 
 
 def ahora_utc():
@@ -170,7 +167,9 @@ def liberar_reservas_vencidas():
                 session=sesion,
             )
             if resultado.modified_count != 1:
-                raise RuntimeError("No se pudo liberar el inventario de una reserva vencida.")
+                raise RuntimeError(
+                    "No se pudo liberar el inventario de una reserva vencida."
+                )
             reservas.delete_one(
                 {"_id": actual["_id"], "estado": "activa"},
                 session=sesion,
@@ -181,6 +180,24 @@ def liberar_reservas_vencidas():
 
 @app.before_request
 def limpiar_reservas_vencidas():
+    endpoints_con_base_datos = {
+        "inicio",
+        "ver_carrito",
+        "ficha_producto",
+        "codigo_qr",
+        "agregar",
+        "editar",
+        "eliminar",
+        "api_reserva_visitante",
+        "api_reservas",
+        "api_cancelar_reserva",
+        "api_confirmar_reserva",
+        "api_productos",
+        "api_producto",
+    }
+    if request.endpoint not in endpoints_con_base_datos:
+        return
+    inicializar_base_datos()
     if (
         request.path == "/"
         or request.path == "/carrito"
@@ -241,7 +258,7 @@ def reserva_json(reserva):
     }
 
 
-def leer_formulario(datos=None, existencias_actuales=10):
+def leer_formulario(datos=None, existencias_actuales=0):
     if datos is None:
         datos = request.form
     campos = ("nombre", "categoria", "estado")
@@ -278,7 +295,9 @@ def validar_existencias_reservadas(datos, alumno):
     if datos["existencias"] < alumno.get("reservadas", 0):
         abort(
             400,
-            description="Las existencias no pueden ser menores que las unidades reservadas.",
+            description=(
+                "Las existencias no pueden ser menores que las unidades reservadas."
+            ),
         )
 
 def buscar_alumno(id):
@@ -288,7 +307,6 @@ def buscar_alumno(id):
     if alumno is None:
         abort(404, description="Este producto ya no existe.")
     return alumno
-
 
 @app.route("/")
 def inicio():
@@ -302,19 +320,20 @@ def inicio():
     return render_template("index.html", alumnos=lista)
 
 
+@app.route("/carrito")
+def ver_carrito():
+    return render_template("carrito.html")
+
+
 @app.route("/producto/<id>")
 def ficha_producto(id):
     producto = buscar_alumno(id)
-    disponibles = max(
+    producto["disponibles"] = max(
         0,
         int(producto.get("existencias", 0))
         - int(producto.get("reservadas", 0)),
     )
-    return render_template(
-        "producto.html",
-        producto=producto,
-        disponibles=disponibles,
-    )
+    return render_template("producto.html", producto=producto)
 
 
 def enlace_ficha_producto(id):
@@ -335,11 +354,6 @@ def codigo_qr(id):
     return send_file(archivo, mimetype="image/png")
 
 
-@app.route("/carrito")
-def ver_carrito():
-    return render_template("carrito.html")
-
-
 @app.route("/agregar", methods=["POST"])
 def agregar():
     datos = leer_formulario()
@@ -351,7 +365,9 @@ def agregar():
 def editar(id):
     alumno = buscar_alumno(id)
     if request.method == "POST":
-        datos = leer_formulario(existencias_actuales=alumno.get("existencias", 0))
+        datos = leer_formulario(
+            existencias_actuales=alumno.get("existencias", 0)
+        )
         validar_existencias_reservadas(datos, alumno)
         resultado = alumnos.update_one(
             {
@@ -361,7 +377,13 @@ def editar(id):
             {"$set": datos},
         )
         if resultado.matched_count != 1:
-            abort(409, description="Las existencias cambiaron y no pueden quedar por debajo de las unidades reservadas.")
+            abort(
+                409,
+                description=(
+                    "Las existencias cambiaron y no pueden quedar por debajo "
+                    "de las unidades reservadas."
+                ),
+            )
         return redirect(url_for("inicio"))
     return render_template("editar.html", alumno=alumno)
 
@@ -369,13 +391,19 @@ def editar(id):
 def eliminar(id):
     alumno = buscar_alumno(id)
     if alumno.get("reservadas", 0):
-        abort(400, description="No se puede eliminar un producto con unidades reservadas.")
+        abort(
+            400,
+            description="No se puede eliminar un producto con unidades reservadas.",
+        )
     resultado = alumnos.delete_one({
         "_id": alumno["_id"],
         "reservadas": 0,
     })
     if resultado.deleted_count != 1:
-        abort(409, description="No se puede eliminar un producto con unidades reservadas.")
+        abort(
+            409,
+            description="No se puede eliminar un producto con unidades reservadas.",
+        )
     return redirect(url_for("inicio"))
 
 @app.errorhandler(PyMongoError)
@@ -465,7 +493,12 @@ def api_reservas():
     if reserva is None:
         if alumnos.find_one({"_id": producto_object_id}) is None:
             abort(404, description="Este producto ya no existe.")
-        abort(409, description="El producto no está disponible o no hay suficientes unidades.")
+        abort(
+            409,
+            description=(
+                "El producto no está disponible o no hay suficientes unidades."
+            ),
+        )
     return jsonify(reserva_json(reserva)), 201
 
 
@@ -595,7 +628,7 @@ def producto_json(producto):
     }
 
 
-def leer_json(existencias_actuales=10):
+def leer_json(existencias_actuales=0):
     datos = request.get_json(silent=True)
     if not isinstance(datos, dict):
         abort(400, description="Envía un objeto JSON válido.")
@@ -628,7 +661,13 @@ def api_producto(id):
             {"$set": datos},
         )
         if resultado.matched_count != 1:
-            abort(409, description="Las existencias cambiaron y no pueden quedar por debajo de las unidades reservadas.")
+            abort(
+                409,
+                description=(
+                    "Las existencias cambiaron y no pueden quedar por debajo "
+                    "de las unidades reservadas."
+                ),
+            )
         return jsonify(producto_json(buscar_alumno(id)))
     if request.method == "DELETE":
         resultado = alumnos.delete_one({
@@ -636,7 +675,10 @@ def api_producto(id):
             "reservadas": 0,
         })
         if resultado.deleted_count != 1:
-            abort(409, description="No se puede eliminar un producto con unidades reservadas.")
+            abort(
+                409,
+                description="No se puede eliminar un producto con unidades reservadas.",
+            )
         return "", 204
     return jsonify(producto_json(producto))
 

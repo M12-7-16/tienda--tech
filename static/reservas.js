@@ -1,18 +1,33 @@
 (() => {
     const mensaje = document.getElementById("estado-reservas");
     const lista = document.getElementById("lista-reservas");
+    if (!mensaje || !lista) {
+        return;
+    }
+
     const claveFolio = "reserva_id";
     let reservaId = sessionStorage.getItem(claveFolio);
+    let refrescandoVencidas = false;
 
     async function solicitar(ruta, opciones = {}) {
         const headers = new Headers(opciones.headers || {});
-        headers.set("Content-Type", "application/json");
+        if (opciones.body) {
+            headers.set("Content-Type", "application/json");
+        }
         if (reservaId) {
             headers.set("X-Reserva-Id", reservaId);
         }
         const respuesta = await fetch(ruta, { ...opciones, headers });
         if (respuesta.status === 204) {
             return null;
+        }
+        const tipo = respuesta.headers.get("content-type") || "";
+        if (!tipo.includes("application/json")) {
+            throw new Error(
+                respuesta.ok
+                    ? "El servidor devolvió una respuesta inesperada."
+                    : `No fue posible completar la operación (${respuesta.status}).`
+            );
         }
         const datos = await respuesta.json();
         if (!respuesta.ok) {
@@ -23,13 +38,14 @@
 
     function mostrarMensaje(texto, error = false) {
         mensaje.textContent = texto;
-        mensaje.classList.toggle("text-danger", error);
+        mensaje.classList.toggle("message-error", error);
+        mensaje.classList.toggle("message-success", !error);
     }
 
-    function agregarAccion(contenedor, texto, id, accion, estilo) {
+    function crearAccion(contenedor, texto, id, accion, clase) {
         const boton = document.createElement("button");
         boton.type = "button";
-        boton.className = `btn ${estilo} btn-sm`;
+        boton.className = `btn ${clase}`;
         boton.textContent = texto;
         boton.dataset.reservaId = id;
         boton.dataset.accion = accion;
@@ -37,47 +53,130 @@
     }
 
     function actualizarContadores() {
-        let vencida = false;
-        for (const salida of document.querySelectorAll(".contador")) {
-            const limite = new Date(salida.dataset.vence).getTime();
-            const faltan = Math.max(0, limite - Date.now());
-            salida.textContent = `${Math.floor(faltan / 1000)} segundos`;
-            vencida = vencida || faltan === 0;
+        let hayVencida = false;
+        for (const contador of document.querySelectorAll("[data-vence]")) {
+            const tarjeta = contador.closest(".reservation-card");
+            const vence = new Date(contador.dataset.vence).getTime();
+            const creada = new Date(contador.dataset.creada).getTime();
+            const restante = Math.max(0, vence - Date.now());
+            const duracion = Math.max(1, vence - creada);
+            const porcentaje = Math.max(0, Math.min(100, restante / duracion * 100));
+            const minutos = Math.floor(restante / 60000);
+            const segundos = Math.floor((restante % 60000) / 1000);
+            contador.textContent = `${String(minutos).padStart(2, "0")}:${String(segundos).padStart(2, "0")}`;
+
+            const nivel = restante <= 60000
+                ? "timer-critical"
+                : restante <= 120000
+                    ? "timer-warning"
+                    : "timer-safe";
+            contador.classList.remove("timer-safe", "timer-warning", "timer-critical");
+            contador.classList.add(nivel);
+            if (tarjeta) {
+                tarjeta.classList.remove("timer-safe", "timer-warning", "timer-critical");
+                tarjeta.classList.add(nivel);
+                const barra = tarjeta.querySelector(".reservation-meter span");
+                if (barra) {
+                    barra.style.width = `${porcentaje}%`;
+                }
+                const medidor = tarjeta.querySelector(".reservation-meter");
+                if (medidor) {
+                    medidor.setAttribute("aria-valuenow", String(Math.round(porcentaje)));
+                    medidor.setAttribute(
+                        "aria-valuetext",
+                        `${contador.textContent} restantes`
+                    );
+                }
+            }
+            hayVencida = hayVencida || restante === 0;
         }
-        if (vencida) {
-            location.reload();
+        if (hayVencida && !refrescandoVencidas) {
+            refrescandoVencidas = true;
+            actualizarPanel()
+                .then(() => mostrarMensaje("Una reserva venció y sus unidades volvieron al inventario."))
+                .catch((error) => mostrarMensaje(error.message, true))
+                .finally(() => {
+                    refrescandoVencidas = false;
+                });
         }
     }
 
-    setInterval(actualizarContadores, 1000);
+    function crearReserva(reserva) {
+        const tarjeta = document.createElement("article");
+        tarjeta.className = "reservation-card timer-safe";
+
+        const encabezado = document.createElement("div");
+        encabezado.className = "reservation-card-heading";
+        const insignia = document.createElement("span");
+        insignia.className = "reservation-product-icon";
+        insignia.setAttribute("aria-hidden", "true");
+        insignia.textContent = "ET";
+        const producto = document.createElement("div");
+        const nombre = document.createElement("h3");
+        nombre.className = "reservation-product-name";
+        nombre.textContent = reserva.producto;
+        const cantidad = document.createElement("p");
+        cantidad.className = "reservation-quantity";
+        cantidad.textContent = `${reserva.cantidad} ${reserva.cantidad === 1 ? "unidad reservada" : "unidades reservadas"}`;
+        producto.append(nombre, cantidad);
+        encabezado.append(insignia, producto);
+
+        const tiempo = document.createElement("div");
+        tiempo.className = "reservation-time";
+        const etiqueta = document.createElement("span");
+        etiqueta.textContent = "Tiempo restante";
+        const contador = document.createElement("strong");
+        contador.className = "reservation-countdown timer-safe";
+        contador.dataset.vence = reserva.vence_en;
+        contador.dataset.creada = reserva.creada_en;
+        tiempo.append(etiqueta, contador);
+
+        const meter = document.createElement("div");
+        meter.className = "reservation-meter";
+        meter.setAttribute("role", "progressbar");
+        meter.setAttribute("aria-label", "Tiempo restante de la reserva");
+        meter.setAttribute("aria-valuemin", "0");
+        meter.setAttribute("aria-valuemax", "100");
+        meter.setAttribute("aria-valuenow", "100");
+        const progreso = document.createElement("span");
+        meter.append(progreso);
+
+        const acciones = document.createElement("div");
+        acciones.className = "reservation-actions";
+        crearAccion(
+            acciones,
+            "Confirmar pedido",
+            reserva.id,
+            "confirmar",
+            "btn-primary"
+        );
+        crearAccion(
+            acciones,
+            "Cancelar reserva",
+            reserva.id,
+            "cancelar",
+            "btn-outline-danger"
+        );
+        tarjeta.append(encabezado, tiempo, meter, acciones);
+        return tarjeta;
+    }
 
     async function cargarReservas() {
         const reservas = await solicitar("/api/reservas");
         lista.replaceChildren();
         if (reservas.length === 0) {
-            const vacia = document.createElement("li");
-            vacia.className = "list-group-item";
-            vacia.textContent = "No tienes reservas activas.";
+            const vacia = document.createElement("div");
+            vacia.className = "reservation-empty";
+            const titulo = document.createElement("strong");
+            titulo.textContent = "Aún no tienes reservas";
+            const detalle = document.createElement("span");
+            detalle.textContent = "Agrega un producto desde el catálogo para comenzar.";
+            vacia.append(titulo, detalle);
             lista.append(vacia);
             return;
         }
-
         for (const reserva of reservas) {
-            const elemento = document.createElement("li");
-            elemento.className = "list-group-item d-flex justify-content-between align-items-center gap-3 flex-wrap";
-            const detalle = document.createElement("span");
-            detalle.textContent = `${reserva.producto} · ${reserva.cantidad} unidad(es) · `;
-            const contador = document.createElement("p");
-            contador.id = `contador-${reserva.id}`;
-            contador.className = "contador mb-0";
-            contador.dataset.vence = reserva.vence_en;
-            detalle.append(contador);
-            const acciones = document.createElement("div");
-            acciones.className = "d-flex gap-2";
-            agregarAccion(acciones, "Confirmar pedido", reserva.id, "confirmar", "btn-primary");
-            agregarAccion(acciones, "Cancelar", reserva.id, "cancelar", "btn-outline-danger");
-            elemento.append(detalle, acciones);
-            lista.append(elemento);
+            lista.append(crearReserva(reserva));
         }
         actualizarContadores();
     }
@@ -85,28 +184,26 @@
     async function actualizarDisponibilidad() {
         const productos = await solicitar("/api/productos");
         for (const producto of productos) {
-            const celda = document.querySelector(
+            for (const celda of document.querySelectorAll(
                 `[data-disponibles="${producto.id}"]`
-            );
-            if (celda) {
+            )) {
                 celda.textContent = producto.disponibles;
             }
-            const formulario = document.querySelector(
-                `[data-producto-id="${producto.id}"]`
-            );
-            const mensaje = document.querySelector(
+
+            const mensajeProducto = producto.disponibles < 1
+                ? "Sin disponibilidad temporal"
+                : producto.estado !== "Disponible"
+                    ? "No disponible para reservar"
+                    : "";
+            for (const nota of document.querySelectorAll(
                 `[data-mensaje-disponibilidad="${producto.id}"]`
-            );
-            if (mensaje) {
-                if (producto.disponibles < 1) {
-                    mensaje.textContent = "Sin disponibilidad temporal";
-                } else if (producto.estado !== "Disponible") {
-                    mensaje.textContent = "Agotado";
-                } else {
-                    mensaje.textContent = "";
-                }
+            )) {
+                nota.textContent = mensajeProducto;
             }
-            if (formulario) {
+
+            for (const formulario of document.querySelectorAll(
+                `[data-producto-id="${producto.id}"]`
+            )) {
                 const cantidad = formulario.elements.cantidad;
                 const boton = formulario.querySelector("button");
                 cantidad.max = producto.disponibles;
@@ -126,6 +223,7 @@
         await actualizarDisponibilidad();
     }
 
+    setInterval(actualizarContadores, 1000);
     setInterval(() => {
         actualizarDisponibilidad().catch((error) => {
             mostrarMensaje(error.message, true);
@@ -133,11 +231,16 @@
     }, 5000);
 
     document.addEventListener("submit", async (evento) => {
-        const formulario = evento.target.closest(".reservar-formulario");
+        const objetivo = evento.target;
+        const formulario = objetivo instanceof Element
+            ? objetivo.closest(".reservar-formulario")
+            : null;
         if (!formulario) {
             return;
         }
         evento.preventDefault();
+        const boton = formulario.querySelector("button");
+        boton.disabled = true;
         try {
             await solicitar("/api/reservas", {
                 method: "POST",
@@ -155,7 +258,10 @@
     });
 
     lista.addEventListener("click", async (evento) => {
-        const boton = evento.target.closest("button[data-accion]");
+        const objetivo = evento.target;
+        const boton = objetivo instanceof Element
+            ? objetivo.closest("button[data-accion]")
+            : null;
         if (!boton) {
             return;
         }
@@ -179,18 +285,16 @@
 
     async function iniciar() {
         if (!reservaId) {
-            const respuesta = await fetch("/api/reservas/visitante", {
+            const datos = await solicitar("/api/reservas/visitante", {
                 method: "POST",
             });
-            const datos = await respuesta.json();
-            if (!respuesta.ok) {
-                throw new Error(datos.error || "No se pudo crear el folio de visitante.");
-            }
             reservaId = datos.reserva_id;
             sessionStorage.setItem(claveFolio, reservaId);
         }
         await actualizarPanel();
-        mostrarMensaje("Tu folio de visitante está listo. Las reservas vencen en 5 minutos.");
+        mostrarMensaje(
+            "Tu folio de visitante está listo. Las reservas vencen en 5 minutos."
+        );
     }
 
     iniciar().catch((error) => mostrarMensaje(error.message, true));
