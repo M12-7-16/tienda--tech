@@ -2,254 +2,332 @@
 
 {% block contenido %}
 
-<section id="registro" class="card shadow-sm">
-
-    <div class="card-body p-4">
-
-        <h2 class="h4 mb-3">
-            Agregar producto
-        </h2>
-
-        <form method="post"
-              action="{{ url_for('agregar') }}"
-              class="row g-3">
-
-            <div class="col-md-6">
-                <label for="nombre" class="form-label">Producto</label>
-                <input id="nombre" name="nombre" class="form-control"
-                required maxlength="80" placeholder="Ejemplo: Memoria RAM">
-            </div>
-            <div class="col-md-3">
-                <label for="categoria" class="form-label">Categoría</label>
-                <input id="categoria" name="categoria" class="form-control"
-                required maxlength="20" placeholder="Ejemplo: Componentes electrónicos">
-            </div>
-            <div class="col-md-3">
-                <label for="estado" class="form-label">Estado</label>
-                <select id="estado" name="estado" class="form-select" required>
-                    <option value="">Selecciona</option>
-                    <option value="Disponible">Disponible</option>
-                    <option value="Agotado">Agotado</option>
-                </select>
-            </div>
-            <div class="col-md-3">
-                <label for="existencias" class="form-label">Existencias</label>
-                <input id="existencias" name="existencias" type="number"
-                       class="form-control" required min="0" step="1" value="10">
-            </div>
-
-            <div class="col-12 d-flex gap-2 flex-wrap">
-
-                <button type="submit"
-                        class="btn btn-success">
-                    Guardar producto
-                </button>
-
-                <button type="reset"
-                        class="btn btn-outline-secondary">
-                    Limpiar formulario
-                </button>
-
-            </div>
-
-        </form>
-
+<section class="store-hero">
+    <div class="hero-copy">
+        <p class="eyebrow"><span></span> ELECTRÓNICA · COMPUTACIÓN · ACCESORIOS</p>
+        <h1>Tu próxima actualización<br class="d-none d-md-block"> empieza aquí.</h1>
+        <p class="hero-description">
+            Explora el catálogo, consulta la disponibilidad y reserva tus
+            productos favoritos por tiempo limitado.
+        </p>
+        <div class="hero-actions">
+            <a class="btn btn-primary btn-lg" href="#catalogo">Explorar catálogo</a>
+            <a class="hero-secondary-link" href="#mis-reservas">Ver mis reservas <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="hero-note">
+            <span class="hero-note-dot" aria-hidden="true"></span>
+            <span>Disponibilidad actualizada al instante</span>
+        </div>
     </div>
-
+    <div class="hero-art" aria-hidden="true">
+        <div class="hero-orbit orbit-one"></div>
+        <div class="hero-orbit orbit-two"></div>
+        <div class="hero-chip">
+            <svg viewBox="0 0 160 160" focusable="false">
+                <rect x="38" y="38" width="84" height="84" rx="14"></rect>
+                <rect x="53" y="53" width="54" height="54" rx="7"></rect>
+                <path d="M65 70h30M65 80h30M65 90h20M58 25v13m22-13v13m22-13v13M58 122v13m22-13v13m22-13v13M25 58h13m-13 22h13m-13 22h13m84-44h13m-13 22h13m-13 22h13"></path>
+            </svg>
+        </div>
+        <span class="hero-spark spark-one"></span>
+        <span class="hero-spark spark-two"></span>
+        <div class="hero-float-card">
+            <span class="float-pulse"></span>
+            <span>TECNOLOGÍA<br><strong>AL SIGUIENTE NIVEL</strong></span>
+        </div>
+    </div>
 </section>
 
+<section id="catalogo" class="catalog-section section-block">
+    <div class="section-heading">
+        <div>
+            <p class="eyebrow eyebrow-blue">DESCUBRE TU PRÓXIMO FAVORITO</p>
+            <h2>Catálogo de productos</h2>
+            <p class="section-subtitle">
+                Tecnología para trabajar, crear y disfrutar.
+            </p>
+        </div>
+        <span class="result-count">
+            <strong>{{ alumnos|length }}</strong>
+            {% if alumnos|length == 1 %}producto{% else %}productos{% endif %}
+        </span>
+    </div>
 
-<section id="lista" class="card shadow-sm">
+    <div id="categorias" class="category-filters" aria-label="Filtrar por categoría">
+        <button class="category-filter is-active" type="button"
+                data-category-filter="*" aria-pressed="true">Todo</button>
+        {% set categorias = alumnos|map(attribute='categoria')|unique|list %}
+        {% for categoria in categorias %}
+        <button class="category-filter" type="button"
+                data-category-filter="{{ categoria|lower }}"
+                aria-pressed="false">{{ categoria }}</button>
+        {% endfor %}
+    </div>
 
-    <div class="card-body p-4">
+    <div class="product-grid" id="productos-grid">
+        {% for alumno in alumnos %}
+        {% set disponibles = alumno.get('disponibles', 0) %}
+        <article class="product-card"
+                 data-product-card
+                 data-product-search="{{ (alumno.nombre ~ ' ' ~ alumno.categoria)|lower }}"
+                 data-product-category="{{ alumno.categoria|lower }}">
+            <div class="product-visual">
+                <span class="product-visual-glow"></span>
+                <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+                    <rect x="30" y="30" width="60" height="60" rx="12"></rect>
+                    <rect x="42" y="42" width="36" height="36" rx="5"></rect>
+                    <path d="M51 53h18M51 60h18M51 67h12M40 20v10m20-10v10m20-10v10M40 90v10m20-10v10m20-10v10M20 40h10m-10 20h10m-10 20h10m60-40h10m-10 20h10m-10 20h10"></path>
+                </svg>
+                <span class="visual-caption">ELECTRO TECH</span>
+                <span class="product-status {% if alumno.get('estado') == 'Disponible' %}status-available{% else %}status-unavailable{% endif %}">
+                    <span></span>{{ alumno.get('estado', 'Sin asignar') }}
+                </span>
+            </div>
+            <div class="product-content">
+                <p class="product-category">{{ alumno.categoria }}</p>
+                <h3 class="product-name">{{ alumno.nombre }}</h3>
+                {% if alumno.get('precio') is not none %}
+                <p class="product-price">{{ alumno.get('precio') }}</p>
+                {% endif %}
+                <div class="product-stock">
+                    <span>Unidades disponibles</span>
+                    <strong data-disponibles="{{ alumno._id }}">{{ disponibles }}</strong>
+                </div>
+                <small class="availability-note"
+                       data-mensaje-disponibilidad="{{ alumno._id }}">
+                    {% if disponibles < 1 %}
+                        Sin disponibilidad temporal
+                    {% elif alumno.get('estado') != 'Disponible' %}
+                        No disponible para reservar
+                    {% endif %}
+                </small>
+                <form class="reserve-form reservar-formulario"
+                      data-producto-id="{{ alumno._id }}">
+                    <label class="visually-hidden" for="cantidad-card-{{ alumno._id }}">
+                        Cantidad de {{ alumno.nombre }} para reservar
+                    </label>
+                    <input id="cantidad-card-{{ alumno._id }}"
+                           class="form-control" name="cantidad" type="number"
+                           min="1" max="{{ disponibles }}" value="1" required
+                           {% if disponibles < 1 or alumno.get('estado') != 'Disponible' %}disabled{% endif %}>
+                    <button class="btn btn-primary" type="submit"
+                            {% if disponibles < 1 or alumno.get('estado') != 'Disponible' %}disabled{% endif %}>
+                        Reservar
+                    </button>
+                </form>
+                <a class="product-details-link"
+                   href="{{ url_for('ficha_producto', id=alumno._id) }}">
+                    Ver ficha y código QR <span aria-hidden="true">→</span>
+                </a>
+            </div>
+        </article>
+        {% else %}
+        <div class="empty-catalog">
+            <span class="empty-icon" aria-hidden="true">⌕</span>
+            <h3>Tu catálogo está listo para crecer</h3>
+            <p>Cuando registres productos, aparecerán aquí.</p>
+            <a class="btn btn-primary" href="#registro">Registrar primer producto</a>
+        </div>
+        {% endfor %}
+    </div>
+    <p class="empty-search" data-empty-search hidden>
+        No hay productos que coincidan con tu búsqueda.
+    </p>
+</section>
 
-        <h2 class="h4 mb-3">
+<section id="mis-reservas" class="reservations-section section-block">
+    <div class="section-heading">
+        <div>
+            <p class="eyebrow eyebrow-blue">TU CARRITO TEMPORAL</p>
+            <h2>Mis reservas</h2>
+            <p class="section-subtitle">
+                Tus unidades se mantienen apartadas durante 5 minutos.
+            </p>
+        </div>
+        <a class="text-link" href="{{ url_for('ver_carrito') }}">
+            Ver todas las reservas <span aria-hidden="true">→</span>
+        </a>
+    </div>
+    <div id="estado-reservas" class="reservation-message" role="status"
+         aria-live="polite">Preparando tu folio de visitante…</div>
+    <div id="lista-reservas" class="reservation-grid"></div>
+</section>
 
-            Productos registrados
+<section id="mi-cuenta" class="management-section section-block">
+    <div class="section-heading">
+        <div>
+            <p class="eyebrow eyebrow-blue">ADMINISTRACIÓN</p>
+            <h2>Gestión de inventario</h2>
+            <p class="section-subtitle">
+                Controla existencias, reservas y estado de cada producto.
+            </p>
+        </div>
+        <a class="btn btn-primary" href="#registro">
+            <span aria-hidden="true">+</span> Agregar producto
+        </a>
+    </div>
 
-            <span class="badge text-bg-primary">
-                {{ alumnos|length }}
-            </span>
-
-        </h2>
-
-        <div class="table-responsive">
-
-            <table class="table table-striped table-hover align-middle">
-
-                <caption>
-                    Catálogo de electro tech
-                </caption>
-
-                <thead class="table-light">
-
+    <section id="lista" class="inventory-panel">
+        <div class="inventory-title">
+            <div>
+                <h3>Productos registrados</h3>
+                <p>Resumen del inventario y acciones disponibles.</p>
+            </div>
+            <span class="inventory-count">{{ alumnos|length }} total</span>
+        </div>
+        <div class="table-responsive inventory-table-wrap">
+            <table class="table inventory-table align-middle">
+                <caption class="visually-hidden">Inventario de productos de Electro Tech</caption>
+                <thead>
                     <tr>
-
-                        <th scope="col">
-                            Producto
-                        </th>
-
-                        <th scope="col">
-                            Categoría
-                        </th>
-
-                        <th scope="col">
-                            Estado
-                        </th>
-
-                        <th scope="col">
-                            Existencias
-                        </th>
-
-                        <th scope="col">
-                            Reservadas
-                        </th>
-
-                        <th scope="col">
-                            Disponibles
-                        </th>
-
-                        <th scope="col">
-                            Reservar
-                        </th>
-
-                        <th scope="col">
-                            Acciones
-                        </th>
-
+                        <th scope="col">Producto</th>
+                        <th scope="col">Categoría</th>
+                        <th scope="col">Estado</th>
+                        <th scope="col">Existencias</th>
+                        <th scope="col">Reservadas</th>
+                        <th scope="col">Disponibles</th>
+                        <th scope="col">Reservar</th>
+                        <th scope="col">Acciones</th>
                     </tr>
-
                 </thead>
-
                 <tbody>
-
                     {% for alumno in alumnos %}
-
+                    {% set disponibles = alumno.get('disponibles', 0) %}
                     <tr>
-
-                        <td>
-                            {{ alumno.nombre }}
+                        <td data-label="Producto">
+                            <a class="table-product-name"
+                               href="{{ url_for('ficha_producto', id=alumno._id) }}">
+                                {{ alumno.nombre }}
+                            </a>
                         </td>
-
-                        <td>
-                            {{ alumno.categoria }}
+                        <td data-label="Categoría">
+                            <span class="category-tag">{{ alumno.categoria }}</span>
                         </td>
-
-                        <td>
-                            {{ alumno.get('estado', 'Sin asignar') }}
-                        </td>
-
-                        <td>
-                            {{ alumno.get('existencias', 0) }}
-                        </td>
-
-                        <td>
-                            {{ alumno.get('reservadas', 0) }}
-                        </td>
-
-                        <td>
-                            <span data-disponibles="{{ alumno._id }}">
-                                {{ alumno.get('disponibles', 0) }}
+                        <td data-label="Estado">
+                            <span class="status-pill {% if alumno.get('estado') == 'Disponible' %}status-available{% else %}status-unavailable{% endif %}">
+                                <span></span>{{ alumno.get('estado', 'Sin asignar') }}
                             </span>
                         </td>
-
-                        <td>
-                            {% set disponibles = alumno.get('disponibles', 0) %}
-                            <small class="d-block text-secondary"
+                        <td data-label="Existencias">{{ alumno.get('existencias', 0) }}</td>
+                        <td data-label="Reservadas">{{ alumno.get('reservadas', 0) }}</td>
+                        <td data-label="Disponibles">
+                            <strong class="available-number"
+                                    data-disponibles="{{ alumno._id }}">{{ disponibles }}</strong>
+                        </td>
+                        <td data-label="Reservar">
+                            <small class="availability-note"
                                    data-mensaje-disponibilidad="{{ alumno._id }}">
                                 {% if disponibles < 1 %}
                                     Sin disponibilidad temporal
                                 {% elif alumno.get('estado') != 'Disponible' %}
-                                    Agotado
+                                    No disponible
                                 {% endif %}
                             </small>
-                            <form class="d-flex gap-2 reservar-formulario"
+                            <form class="table-reserve-form reservar-formulario"
                                   data-producto-id="{{ alumno._id }}">
                                 <label class="visually-hidden"
-                                       for="cantidad-{{ alumno._id }}">
-                                    Cantidad de {{ alumno.nombre }}
+                                       for="cantidad-tabla-{{ alumno._id }}">
+                                    Cantidad de {{ alumno.nombre }} para reservar
                                 </label>
-                                <input id="cantidad-{{ alumno._id }}"
+                                <input id="cantidad-tabla-{{ alumno._id }}"
                                        class="form-control form-control-sm"
                                        name="cantidad" type="number" min="1"
-                                       max="{{ disponibles }}" value="1"
-                                       required
+                                       max="{{ disponibles }}" value="1" required
                                        {% if disponibles < 1 or alumno.get('estado') != 'Disponible' %}disabled{% endif %}>
-                                <button class="btn btn-success btn-sm"
-                                        type="submit"
+                                <button class="btn btn-primary btn-sm" type="submit"
+                                        aria-label="Reservar {{ alumno.nombre }}"
                                         {% if disponibles < 1 or alumno.get('estado') != 'Disponible' %}disabled{% endif %}>
                                     Reservar
                                 </button>
                             </form>
                         </td>
-
-                        <td>
-
-                            <div class="d-flex gap-2 flex-wrap">
-
-                                <a class="btn btn-outline-success btn-sm"
-                                   href="{{ url_for('ficha_producto', id=alumno._id) }}">
-                                    Ver QR
+                        <td data-label="Acciones">
+                            <div class="table-actions">
+                                <a class="icon-action action-edit"
+                                   href="{{ url_for('editar', id=alumno._id) }}"
+                                   aria-label="Editar {{ alumno.nombre }}" title="Editar">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                        <path d="m14 5 5 5M4 20l4.3-.9L19 8.4a2.1 2.1 0 0 0-3-3L5.3 16.1 4 20Z"></path>
+                                    </svg>
                                 </a>
-
-                                <a class="btn btn-outline-primary btn-sm"
-                                   href="{{ url_for('editar', id=alumno._id) }}">
-                                    Editar
+                                <a class="icon-action action-qr"
+                                   href="{{ url_for('ficha_producto', id=alumno._id) }}"
+                                   aria-label="Ver ficha QR de {{ alumno.nombre }}" title="Ficha QR">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                        <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                                        <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                                        <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                                        <path d="M14 14h3v3h-3zm4 4h3v3h-3zm0-4h3m-7 7h3"></path>
+                                    </svg>
                                 </a>
-
                                 <form method="post"
                                       action="{{ url_for('eliminar', id=alumno._id) }}"
                                       onsubmit="return confirm('¿Eliminar este producto?');">
-
-                                    <button type="submit"
-                                            class="btn btn-outline-danger btn-sm">
-                                        Eliminar
+                                    <button class="icon-action action-delete" type="submit"
+                                            aria-label="Eliminar {{ alumno.nombre }}"
+                                            title="Eliminar"
+                                            {% if alumno.get('reservadas', 0) %}disabled{% endif %}>
+                                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                            <path d="M4 7h16M9 7V4h6v3m3 0-.8 13H6.8L6 7m4 4v5m4-5v5"></path>
+                                        </svg>
                                     </button>
-
                                 </form>
-
                             </div>
-
                         </td>
-
                     </tr>
-
                     {% else %}
-
                     <tr>
-
-                        <td colspan="8"
-                            class="text-center text-secondary py-4">
-
-                            Todavía no hay productos.
-                            Agrega el primero.
-
+                        <td colspan="8" class="table-empty">
+                            Aún no hay productos registrados.
                         </td>
-
                     </tr>
-
                     {% endfor %}
-
                 </tbody>
-
             </table>
-
         </div>
+    </section>
 
-    </div>
-
-</section>
-
-<section id="mis-reservas" class="card shadow-sm mt-4">
-    <div class="card-body p-4">
-        <h2 class="h4 mb-3">Mis reservas temporales</h2>
-        <p id="estado-reservas" role="status" aria-live="polite">
-            Preparando tu folio de visitante…
-        </p>
-        <ul id="lista-reservas" class="list-group"></ul>
-    </div>
+    <section id="registro" class="add-product-panel">
+        <div class="add-product-heading">
+            <span class="add-product-icon" aria-hidden="true">+</span>
+            <div>
+                <h3>Agregar producto</h3>
+                <p>Completa la información para incluirlo en el catálogo.</p>
+            </div>
+        </div>
+        <form method="post" action="{{ url_for('agregar') }}"
+              class="row g-3 product-form">
+            <div class="col-md-6">
+                <label for="nombre" class="form-label">Producto</label>
+                <input id="nombre" name="nombre" class="form-control"
+                       required maxlength="80" placeholder="Ej. Memoria RAM">
+            </div>
+            <div class="col-md-3">
+                <label for="categoria" class="form-label">Categoría</label>
+                <input id="categoria" name="categoria" class="form-control"
+                       required maxlength="20" placeholder="Ej. Componentes">
+            </div>
+            <div class="col-md-3">
+                <label for="estado" class="form-label">Estado</label>
+                <select id="estado" name="estado" class="form-select" required>
+                    <option value="">Selecciona un estado</option>
+                    <option value="Disponible">Disponible</option>
+                    <option value="Agotado">Agotado</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label for="existencias" class="form-label">Existencias iniciales</label>
+                <input id="existencias" name="existencias" type="number"
+                       class="form-control" required min="0" step="1" value="0">
+                <div class="form-text">Registra la cantidad real disponible.</div>
+            </div>
+            <div class="col-12 d-flex gap-2 flex-wrap">
+                <button type="submit" class="btn btn-primary">Guardar producto</button>
+                <button type="reset" class="btn btn-outline-secondary">Limpiar</button>
+            </div>
+        </form>
+    </section>
 </section>
 
 <script src="{{ url_for('static', filename='reservas.js') }}" defer></script>
-
 {% endblock %}

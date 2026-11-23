@@ -1,48 +1,57 @@
 {% extends 'base.html' %}
 
+{% block titulo %}{{ producto.nombre }} | ELECTRO TECH{% endblock %}
+
 {% block contenido %}
+<nav class="page-breadcrumb" aria-label="Ruta de navegación">
+    <a href="{{ url_for('inicio') }}">Inicio</a>
+    <span aria-hidden="true">/</span>
+    <a href="{{ url_for('inicio') }}#catalogo">Catálogo</a>
+    <span aria-hidden="true">/</span>
+    <span>{{ producto.nombre }}</span>
+</nav>
 
-<section class="card shadow-sm">
-
-    <div class="card-body p-4">
-
-        <h2 class="h4 mb-3">Información del producto</h2>
-
-        <dl class="row">
-            <dt class="col-sm-3">Producto</dt>
-            <dd class="col-sm-9">{{ producto.nombre }}</dd>
-
-            <dt class="col-sm-3">Categoría</dt>
-            <dd class="col-sm-9">{{ producto.categoria }}</dd>
-
-            <dt class="col-sm-3">Estado</dt>
-            <dd class="col-sm-9">{{ producto.get('estado', 'Sin asignar') }}</dd>
-
-            <dt class="col-sm-3">Existencias</dt>
-            <dd class="col-sm-9">{{ producto.get('existencias', 0) }}</dd>
-
-            <dt class="col-sm-3">Disponibles</dt>
-            <dd class="col-sm-9">{{ disponibles }}</dd>
-        </dl>
-
-        <div class="text-center my-4">
-            <img class="img-fluid border rounded p-2"
-                 src="{{ url_for('codigo_qr', id=producto._id) }}"
-                 alt="Código QR para consultar la información de {{ producto.nombre }}"
-                 width="320"
-                 height="320">
-            <p class="text-secondary mt-2 mb-0">
-                Escanea el código para abrir esta ficha del producto.
-            </p>
-        </div>
-
-        <a class="btn btn-outline-secondary"
-           href="{{ url_for('inicio') }}#lista">
-            Volver al catálogo
-        </a>
-
+<section class="product-detail-panel">
+    <div class="detail-visual product-visual">
+        <span class="product-visual-glow"></span>
+        <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+            <rect x="30" y="30" width="60" height="60" rx="12"></rect>
+            <rect x="42" y="42" width="36" height="36" rx="5"></rect>
+            <path d="M51 53h18M51 60h18M51 67h12M40 20v10m20-10v10m20-10v10M40 90v10m20-10v10m20-10v10M20 40h10m-10 20h10m-10 20h10m60-40h10m-10 20h10m-10 20h10"></path>
+        </svg>
+        <span class="visual-caption">ELECTRO TECH</span>
     </div>
-
+    <div class="detail-content">
+        <p class="eyebrow eyebrow-blue">{{ producto.categoria }}</p>
+        <span class="status-pill {% if producto.get('estado') == 'Disponible' %}status-available{% else %}status-unavailable{% endif %}">
+            <span></span>{{ producto.get('estado', 'Sin asignar') }}
+        </span>
+        <h1>{{ producto.nombre }}</h1>
+        {% if producto.get('precio') is not none %}
+        <p class="product-price detail-price">{{ producto.get('precio') }}</p>
+        {% endif %}
+        <div class="detail-stock">
+            <div><span>Existencias</span><strong>{{ producto.get('existencias', 0) }}</strong></div>
+            <div><span>Reservadas</span><strong>{{ producto.get('reservadas', 0) }}</strong></div>
+            <div><span>Disponibles</span><strong>{{ producto.get('disponibles', 0) }}</strong></div>
+        </div>
+        <p class="detail-description">
+            Información del producto registrada en el catálogo de Electro Tech.
+        </p>
+        <div class="detail-qr">
+            <img src="{{ url_for('codigo_qr', id=producto._id) }}"
+                 alt="Código QR para consultar {{ producto.nombre }}">
+            <div>
+                <h2>Comparte esta ficha</h2>
+                <p>Escanea el código QR para abrir la información del producto.</p>
+            </div>
+        </div>
+        <div class="d-flex gap-2 flex-wrap mt-4">
+            <a class="btn btn-primary"
+               href="{{ url_for('editar', id=producto._id) }}">Editar producto</a>
+            <a class="btn btn-outline-secondary"
+               href="{{ url_for('inicio') }}#catalogo">Volver al catálogo</a>
+        </div>
+    </div>
 </section>
-
 {% endblock %}

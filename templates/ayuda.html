@@ -2,49 +2,50 @@
 
 {% block contenido %}
 
-<section class="card shadow-sm">
+<section class="help-panel">
 
     <div class="card-body p-4">
 
-        <h2 class="h4">
-            Ayuda de Belleza Ana
-        </h2>
+        <p class="eyebrow eyebrow-blue">CENTRO DE AYUDA</p>
+        <h1>¿Cómo usar Electro Tech?</h1>
 
         <p class="text-secondary">
             Fecha del equipo: {{ fecha }}
         </p>
 
         <div class="alert alert-info" role="note">
-            Utiliza datos ficticios durante la práctica.
+            La disponibilidad depende del inventario registrado.
         </div>
 
         <ol class="mb-4">
 
             <li>
-                En Registrar, escribe el producto, la categoría y selecciona el estado.
+                En Gestión de inventario, registra el producto, su categoría,
+                estado y existencias reales.
             </li>
 
             <li>
-                Presiona Guardar producto y consulta la lista.
+                Presiona Guardar producto para mostrarlo en el catálogo.
             </li>
 
             <li>
-                Usa Editar para corregir los datos de un producto.
+                Usa Editar para actualizar la información y las existencias.
             </li>
 
             <li>
-                Usa Eliminar solo con productos de prueba.
+                Los productos con reservas activas no pueden eliminarse.
             </li>
 
             <li>
-                En pantalla pequeña, abre el menú con su botón.
+                Las reservas temporales vencen en cinco minutos; puedes
+                confirmarlas o cancelarlas antes de que termine el contador.
             </li>
 
         </ol>
 
         <a class="btn btn-primary"
            href="{{ url_for('inicio') }}">
-            Volver al registro
+            Volver al catálogo
         </a>
 
     </div>

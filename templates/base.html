@@ -3,120 +3,102 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0b1728">
-    <title>Electro Tech</title>
+    <meta name="theme-color" content="#101b35">
+    <meta name="description"
+          content="Electro Tech: catálogo y reservas temporales de tecnología.">
+    <title>{% block titulo %}ELECTRO TECH | Tecnología{% endblock %}</title>
 
     <link rel="stylesheet"
-          href="{{ url_for('static',
-          filename='bootstrap/css/bootstrap.min.css') }}">
-
+          href="{{ url_for('static', filename='bootstrap/css/bootstrap.min.css') }}">
     <link rel="stylesheet"
-          href="{{ url_for('static',
-          filename='estilos.css') }}">
+          href="{{ url_for('static', filename='estilos.css') }}">
 </head>
 
 <body>
-
-    <nav class="navbar navbar-expand-lg bg-dark"
-         data-bs-theme="dark"
-         aria-label="Menú principal">
-
-        <div class="container">
-
-            <a class="navbar-brand"
-               href="{{ url_for('inicio') }}">
-                Electro Tech
+    <nav class="navbar navbar-expand-xl store-navbar" aria-label="Menú principal">
+        <div class="container store-container">
+            <a class="navbar-brand store-brand" href="{{ url_for('inicio') }}">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 32 32" focusable="false">
+                        <path d="M17.8 2.8 7.5 17h7l-1.1 12.2L24.5 14h-7.1l.4-11.2Z"
+                              fill="currentColor"/>
+                    </svg>
+                </span>
+                <span class="brand-copy">
+                    <span class="brand-name">ELECTRO TECH</span>
+                    <span class="brand-caption">Tecnología para avanzar</span>
+                </span>
             </a>
 
-            <button class="navbar-toggler"
-                    type="button"
-                    data-bs-toggle="collapse"
-                    data-bs-target="#menuPrincipal"
-                    aria-controls="menuPrincipal"
-                    aria-expanded="false"
+            <button class="navbar-toggler store-toggler" type="button"
+                    data-bs-toggle="collapse" data-bs-target="#menuPrincipal"
+                    aria-controls="menuPrincipal" aria-expanded="false"
                     aria-label="Abrir o cerrar menú">
-
                 <span class="navbar-toggler-icon"></span>
-
             </button>
 
-            <div class="collapse navbar-collapse"
-                 id="menuPrincipal">
+            <div class="collapse navbar-collapse" id="menuPrincipal">
+                <form class="store-search" role="search"
+                      action="{{ url_for('inicio') }}" method="get"
+                      data-catalog-search-form>
+                    <label class="visually-hidden" for="busqueda-catalogo">
+                        Buscar productos
+                    </label>
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <circle cx="10.8" cy="10.8" r="6.8"></circle>
+                        <path d="m16 16 4.5 4.5"></path>
+                    </svg>
+                    <input id="busqueda-catalogo" type="search"
+                           class="form-control" placeholder="Buscar tecnología..."
+                           autocomplete="off" name="q" data-catalog-search>
+                    <button class="btn" type="submit">Buscar</button>
+                </form>
 
-                <ul class="navbar-nav ms-auto">
-
+                <ul class="navbar-nav store-nav ms-xl-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('inicio') }}">Inicio</a>
+                    </li>
                     <li class="nav-item">
                         <a class="nav-link"
-                           href="{{ url_for('inicio') }}">
-                            Inicio
-                        </a>
+                           href="{{ url_for('inicio') }}#catalogo">Catálogo</a>
                     </li>
-
                     <li class="nav-item">
                         <a class="nav-link"
-                           href="{{ url_for('inicio') }}#registro">
-                            Registrar
-                        </a>
+                           href="{{ url_for('inicio') }}#categorias">Categorías</a>
                     </li>
-
                     <li class="nav-item">
                         <a class="nav-link"
-                           href="{{ url_for('inicio') }}#lista">
-                            Catálogo de productos
-                        </a>
+                           href="{{ url_for('ver_carrito') }}">Mis reservas</a>
                     </li>
-
                     <li class="nav-item">
-                        <a class="nav-link"
-                           href="{{ url_for('ver_carrito') }}">
-                            Carrito
+                        <a class="nav-link nav-link-account"
+                           href="{{ url_for('inicio') }}#mi-cuenta">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"
+                                 focusable="false">
+                                <circle cx="12" cy="8" r="3.5"></circle>
+                                <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"></path>
+                            </svg>
+                            Mi cuenta
                         </a>
                     </li>
-
-                    <li class="nav-item">
-                        <a class="nav-link"
-                           href="{{ url_for('ayuda') }}">
-                            Ayuda
-                        </a>
-                    </li>
-
                 </ul>
-
             </div>
-
         </div>
-
     </nav>
 
-    <main class="container py-4">
-
-        <header class="store-hero mb-4">
-
-            <p class="store-eyebrow text-uppercase small mb-2">
-                Tecnología · Componentes y accesorios
-            </p>
-
-            <h1 class="h2">
-                Electro Tech
-            </h1>
-
-            <p class="store-tagline mb-0">
-                Rendimiento, innovación y tecnología para todos.
-            </p>
-
-        </header>
-
+    <main class="container store-container store-main">
         {% block contenido %}{% endblock %}
-
     </main>
 
-    <footer class="container py-3 border-top text-secondary small">
-        Electro Tech · Tienda en línea
+    <footer class="store-footer">
+        <div class="container store-container footer-inner">
+            <a class="footer-brand" href="{{ url_for('inicio') }}">ELECTRO TECH</a>
+            <span>Catálogo de tecnología y componentes electrónicos.</span>
+            <a href="{{ url_for('ayuda') }}">Ayuda</a>
+        </div>
     </footer>
 
-    <script src="{{ url_for('static',
-        filename='bootstrap/js/bootstrap.bundle.min.js') }}">
-    </script>
-
+    <script src="{{ url_for('static', filename='bootstrap/js/bootstrap.bundle.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='tienda.js') }}" defer></script>
 </body>
 </html>
