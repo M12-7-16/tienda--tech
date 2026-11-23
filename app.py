@@ -1,4 +1,16 @@
-from flask import Flask, render_template, request, redirect, url_for, abort, jsonify
+from io import BytesIO
+
+import qrcode
+from flask import (
+    Flask,
+    abort,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    url_for,
+)
 from pymongo import MongoClient
 from pymongo.errors import CollectionInvalid, PyMongoError
 from bson import ObjectId
@@ -6,8 +18,10 @@ from datetime import datetime, timedelta, timezone
 import os
 from threading import Lock
 import uuid
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
 
 mongo_uri = os.environ.get("MONGO_URI")
 if not mongo_uri:
@@ -286,6 +300,39 @@ def inicio():
             - int(producto.get("reservadas", 0)),
         )
     return render_template("index.html", alumnos=lista)
+
+
+@app.route("/producto/<id>")
+def ficha_producto(id):
+    producto = buscar_alumno(id)
+    disponibles = max(
+        0,
+        int(producto.get("existencias", 0))
+        - int(producto.get("reservadas", 0)),
+    )
+    return render_template(
+        "producto.html",
+        producto=producto,
+        disponibles=disponibles,
+    )
+
+
+def enlace_ficha_producto(id):
+    ruta = url_for("ficha_producto", id=id)
+    base_url = os.environ.get("APP_BASE_URL", "").strip().rstrip("/")
+    if base_url:
+        return f"{base_url}{ruta}"
+    return url_for("ficha_producto", id=id, _external=True)
+
+
+@app.route("/producto/<id>/qr.png")
+def codigo_qr(id):
+    buscar_alumno(id)
+    imagen = qrcode.make(enlace_ficha_producto(id))
+    archivo = BytesIO()
+    imagen.save(archivo, format="PNG")
+    archivo.seek(0)
+    return send_file(archivo, mimetype="image/png")
 
 
 @app.route("/carrito")

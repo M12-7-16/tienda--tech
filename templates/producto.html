@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+
+{% block contenido %}
+
+<section class="card shadow-sm">
+
+    <div class="card-body p-4">
+
+        <h2 class="h4 mb-3">Información del producto</h2>
+
+        <dl class="row">
+            <dt class="col-sm-3">Producto</dt>
+            <dd class="col-sm-9">{{ producto.nombre }}</dd>
+
+            <dt class="col-sm-3">Categoría</dt>
+            <dd class="col-sm-9">{{ producto.categoria }}</dd>
+
+            <dt class="col-sm-3">Estado</dt>
+            <dd class="col-sm-9">{{ producto.get('estado', 'Sin asignar') }}</dd>
+
+            <dt class="col-sm-3">Existencias</dt>
+            <dd class="col-sm-9">{{ producto.get('existencias', 0) }}</dd>
+
+            <dt class="col-sm-3">Disponibles</dt>
+            <dd class="col-sm-9">{{ disponibles }}</dd>
+        </dl>
+
+        <div class="text-center my-4">
+            <img class="img-fluid border rounded p-2"
+                 src="{{ url_for('codigo_qr', id=producto._id) }}"
+                 alt="Código QR para consultar la información de {{ producto.nombre }}"
+                 width="320"
+                 height="320">
+            <p class="text-secondary mt-2 mb-0">
+                Escanea el código para abrir esta ficha del producto.
+            </p>
+        </div>
+
+        <a class="btn btn-outline-secondary"
+           href="{{ url_for('inicio') }}#lista">
+            Volver al catálogo
+        </a>
+
+    </div>
+
+</section>
+
+{% endblock %}

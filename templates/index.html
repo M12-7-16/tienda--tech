@@ -187,6 +187,11 @@
 
                             <div class="d-flex gap-2 flex-wrap">
 
+                                <a class="btn btn-outline-success btn-sm"
+                                   href="{{ url_for('ficha_producto', id=alumno._id) }}">
+                                    Ver QR
+                                </a>
+
                                 <a class="btn btn-outline-primary btn-sm"
                                    href="{{ url_for('editar', id=alumno._id) }}">
                                     Editar
