@@ -40,6 +40,13 @@
                     <input id="categoria" name="categoria" class="form-control"
                            value="{{ alumno.categoria }}" required maxlength="20">
                 </div>
+                <div class="mb-3">
+                    <label for="precio" class="form-label">Precio (MXN)</label>
+                    <input id="precio" name="precio" type="number"
+                           class="form-control" required min="0.01"
+                           max="99999999.99" step="0.01"
+                           value="{{ alumno.get('precio', '0.00') }}">
+                </div>
                 <div class="row g-3">
                     <div class="col-md-6">
                         <label for="estado" class="form-label">Estado</label>

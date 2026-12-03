@@ -118,7 +118,10 @@
         const cantidad = document.createElement("p");
         cantidad.className = "reservation-quantity";
         cantidad.textContent = `${reserva.cantidad} ${reserva.cantidad === 1 ? "unidad reservada" : "unidades reservadas"}`;
-        producto.append(nombre, cantidad);
+        const total = document.createElement("p");
+        total.className = "reservation-total";
+        total.textContent = `Total: ${reserva.moneda} ${reserva.total}`;
+        producto.append(nombre, cantidad, total);
         encabezado.append(insignia, producto);
 
         const tiempo = document.createElement("div");
@@ -145,9 +148,9 @@
         acciones.className = "reservation-actions";
         crearAccion(
             acciones,
-            "Confirmar pedido",
+            "Pagar con PayPal (QR)",
             reserva.id,
-            "confirmar",
+            "pagar",
             "btn-primary"
         );
         crearAccion(
@@ -157,8 +160,167 @@
             "cancelar",
             "btn-outline-danger"
         );
-        tarjeta.append(encabezado, tiempo, meter, acciones);
+        const pago = document.createElement("div");
+        pago.className = "reservation-payment";
+        pago.hidden = true;
+        tarjeta.append(encabezado, tiempo, meter, acciones, pago);
+        if (reserva.pago_pedido_id) {
+            const botonPago = acciones.querySelector('[data-accion="pagar"]');
+            botonPago.disabled = true;
+            botonPago.textContent = "Pago en espera";
+            cargarPago(reserva.pago_pedido_id, pago, botonPago);
+        }
         return tarjeta;
+    }
+
+    function mostrarPago(panel, datos) {
+        panel.replaceChildren();
+        panel.hidden = false;
+        panel.dataset.pedidoId = datos.pedido_id;
+        const cancelar = panel.closest(".reservation-card").querySelector(
+            '[data-accion="cancelar"]'
+        );
+        if (cancelar) {
+            cancelar.disabled = true;
+        }
+
+        const total = document.createElement("strong");
+        total.className = "reservation-payment-total";
+        total.textContent = `Paga ${datos.moneda} ${datos.total}`;
+
+        const imagen = document.createElement("img");
+        imagen.className = "reservation-payment-qr";
+        imagen.src = datos.qr_url;
+        imagen.alt = "Código QR para pagar con PayPal";
+
+        const instrucciones = document.createElement("p");
+        instrucciones.textContent = "Escanea este código con tu teléfono para abrir PayPal y completar el pago.";
+
+        const enlace = document.createElement("a");
+        enlace.className = "reservation-payment-link";
+        enlace.href = datos.aprobacion_url;
+        enlace.target = "_blank";
+        enlace.rel = "noopener noreferrer";
+        enlace.textContent = "Abrir PayPal en este dispositivo";
+
+        panel.append(total, imagen, instrucciones, enlace);
+    }
+
+    function mostrarVerificacionPago(panel, pago) {
+        panel.replaceChildren();
+        panel.hidden = false;
+        panel.dataset.pedidoId = pago.pedido_id;
+        const cancelar = panel.closest(".reservation-card").querySelector(
+            '[data-accion="cancelar"]'
+        );
+        if (cancelar) {
+            cancelar.disabled = true;
+        }
+        const estado = document.createElement("p");
+        estado.textContent = "PayPal está confirmando el pago. Si tarda, puedes reintentar la verificación.";
+        const enlace = document.createElement("a");
+        enlace.className = "reservation-payment-link";
+        enlace.href = pago.verificar_url;
+        enlace.textContent = "Reintentar verificación";
+        panel.append(estado, enlace);
+    }
+
+    async function vigilarPago(pedidoId, panel, boton) {
+        if (panel.dataset.pedidoId !== pedidoId) {
+            return;
+        }
+        try {
+            const pago = await solicitar(`/api/pagos/paypal/${pedidoId}`);
+            if (pago.estado === "pagado") {
+                mostrarMensaje("Pago confirmado por PayPal.");
+                await actualizarPanel();
+                return;
+            }
+            if (!["creando", "pendiente"].includes(pago.estado)) {
+                panel.hidden = true;
+                boton.disabled = false;
+                boton.textContent = "Intentar pagar con PayPal";
+                const cancelar = panel.closest(".reservation-card").querySelector(
+                    '[data-accion="cancelar"]'
+                );
+                if (cancelar) {
+                    cancelar.disabled = false;
+                }
+                mostrarMensaje(
+                    pago.estado === "expirado"
+                        ? "La reserva venció antes de completar el pago."
+                        : "El pago no se completó; puedes intentarlo nuevamente.",
+                    pago.estado !== "cancelado"
+                );
+                return;
+            }
+            if (pago.estado === "creando") {
+                window.setTimeout(
+                    () => vigilarPago(pedidoId, panel, boton),
+                    1500
+                );
+                return;
+            }
+            if (pago.estado === "capturando") {
+                mostrarVerificacionPago(panel, pago);
+                window.setTimeout(
+                    () => vigilarPago(pedidoId, panel, boton),
+                    2000
+                );
+                return;
+            }
+            mostrarPago(panel, pago);
+            window.setTimeout(
+                () => vigilarPago(pedidoId, panel, boton),
+                3000
+            );
+        } catch (error) {
+            mostrarMensaje(error.message, true);
+            boton.disabled = false;
+            boton.textContent = "Intentar pagar con PayPal";
+            window.setTimeout(
+                () => vigilarPago(pedidoId, panel, boton),
+                5000
+            );
+        }
+    }
+
+    async function cargarPago(pedidoId, panel, boton) {
+        panel.dataset.pedidoId = pedidoId;
+        try {
+            const pago = await solicitar(`/api/pagos/paypal/${pedidoId}`);
+            if (pago.estado === "pendiente") {
+                mostrarPago(panel, pago);
+                vigilarPago(pedidoId, panel, boton);
+            } else if (pago.estado === "creando") {
+                const esperando = document.createElement("p");
+                esperando.textContent = "Preparando el pago de PayPal…";
+                panel.replaceChildren(esperando);
+                panel.hidden = false;
+                window.setTimeout(
+                    () => vigilarPago(pedidoId, panel, boton),
+                    1500
+                );
+            } else if (pago.estado === "capturando") {
+                mostrarVerificacionPago(panel, pago);
+                window.setTimeout(
+                    () => vigilarPago(pedidoId, panel, boton),
+                    2000
+                );
+            } else {
+                boton.disabled = false;
+                boton.textContent = "Intentar pagar con PayPal";
+                const cancelar = panel.closest(".reservation-card").querySelector(
+                    '[data-accion="cancelar"]'
+                );
+                if (cancelar) {
+                    cancelar.disabled = false;
+                }
+            }
+        } catch (error) {
+            mostrarMensaje(error.message, true);
+            boton.disabled = false;
+        }
     }
 
     async function cargarReservas() {
@@ -267,19 +429,36 @@
         }
         boton.disabled = true;
         try {
-            const datos = await solicitar(
-                `/api/reservas/${boton.dataset.reservaId}/${boton.dataset.accion}`,
-                { method: "POST" }
-            );
-            if (boton.dataset.accion === "confirmar") {
-                mostrarMensaje(`Pedido confirmado: folio ${datos.pedido_id}.`);
+            if (boton.dataset.accion === "pagar") {
+                const datos = await solicitar(
+                    `/api/reservas/${boton.dataset.reservaId}/pagar`,
+                    { method: "POST" }
+                );
+                mostrarPago(
+                    boton.closest(".reservation-card").querySelector(
+                        ".reservation-payment"
+                    ),
+                    datos
+                );
+                mostrarMensaje("Escanea el QR para continuar a PayPal.");
+                vigilarPago(
+                    datos.pedido_id,
+                    boton.closest(".reservation-card").querySelector(
+                        ".reservation-payment"
+                    ),
+                    boton
+                );
             } else {
+                await solicitar(
+                    `/api/reservas/${boton.dataset.reservaId}/cancelar`,
+                    { method: "POST" }
+                );
                 mostrarMensaje("Reserva cancelada; las unidades están disponibles.");
+                await actualizarPanel();
             }
-            await actualizarPanel();
         } catch (error) {
             mostrarMensaje(error.message, true);
-            await actualizarPanel();
+            boton.disabled = false;
         }
     });
 

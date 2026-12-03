@@ -28,7 +28,7 @@
         </span>
         <h1>{{ producto.nombre }}</h1>
         {% if producto.get('precio') is not none %}
-        <p class="product-price detail-price">{{ producto.get('precio') }}</p>
+        <p class="product-price detail-price">MXN {{ producto.get('precio') }}</p>
         {% endif %}
         <div class="detail-stock">
             <div><span>Existencias</span><strong>{{ producto.get('existencias', 0) }}</strong></div>
