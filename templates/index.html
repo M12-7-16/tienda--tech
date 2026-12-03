@@ -87,7 +87,7 @@
                 <p class="product-category">{{ alumno.categoria }}</p>
                 <h3 class="product-name">{{ alumno.nombre }}</h3>
                 {% if alumno.get('precio') is not none %}
-                <p class="product-price">{{ alumno.get('precio') }}</p>
+                <p class="product-price">MXN {{ alumno.get('precio') }}</p>
                 {% endif %}
                 <div class="product-stock">
                     <span>Unidades disponibles</span>
@@ -182,6 +182,7 @@
                     <tr>
                         <th scope="col">Producto</th>
                         <th scope="col">Categoría</th>
+                        <th scope="col">Precio (MXN)</th>
                         <th scope="col">Estado</th>
                         <th scope="col">Existencias</th>
                         <th scope="col">Reservadas</th>
@@ -202,6 +203,9 @@
                         </td>
                         <td data-label="Categoría">
                             <span class="category-tag">{{ alumno.categoria }}</span>
+                        </td>
+                        <td data-label="Precio (MXN)">
+                            <strong>{{ alumno.get('precio', '0.00') }}</strong>
                         </td>
                         <td data-label="Estado">
                             <span class="status-pill {% if alumno.get('estado') == 'Disponible' %}status-available{% else %}status-unavailable{% endif %}">
@@ -277,7 +281,7 @@
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="8" class="table-empty">
+                        <td colspan="9" class="table-empty">
                             Aún no hay productos registrados.
                         </td>
                     </tr>
@@ -306,6 +310,12 @@
                 <label for="categoria" class="form-label">Categoría</label>
                 <input id="categoria" name="categoria" class="form-control"
                        required maxlength="20" placeholder="Ej. Componentes">
+            </div>
+            <div class="col-md-3">
+                <label for="precio" class="form-label">Precio (MXN)</label>
+                <input id="precio" name="precio" type="number" class="form-control"
+                       required min="0.01" max="99999999.99" step="0.01"
+                       placeholder="Ej. 249.90">
             </div>
             <div class="col-md-3">
                 <label for="estado" class="form-label">Estado</label>

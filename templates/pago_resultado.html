@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Resultado del pago | ELECTRO TECH{% endblock %}
+
+{% block contenido %}
+<section class="reservations-page">
+    <div class="reservation-message {% if exito %}message-success{% else %}message-error{% endif %}"
+         role="status" aria-live="polite">
+        {{ mensaje }}
+    </div>
+    <div class="reservation-empty">
+        <strong>{% if exito %}Pago completado{% else %}Pago no completado{% endif %}</strong>
+        <span>
+            Pedido {{ pedido._id }} · {{ pedido.producto }} ·
+            {{ pedido.cantidad }} unidad(es) ·
+            {{ pedido.moneda }}
+            {{ '%d.%02d'|format(pedido.total_centavos // 100, pedido.total_centavos % 100) }}
+        </span>
+        {% if exito %}
+        <span>Estado: pagado</span>
+        {% else %}
+        <span>Estado: {{ pedido.estado }}</span>
+        {% endif %}
+        <a class="btn btn-primary mt-2"
+           href="{{ url_for('inicio') }}#mis-reservas">Volver a la tienda</a>
+    </div>
+</section>
+{% endblock %}

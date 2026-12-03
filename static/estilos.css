@@ -927,6 +927,55 @@ select {
     font-size: 0.76rem;
 }
 
+.reservation-total {
+    margin: 0.35rem 0 0;
+    color: var(--tech-blue);
+    font-size: 0.78rem;
+    font-weight: 750;
+}
+
+.reservation-payment {
+    display: grid;
+    justify-items: center;
+    gap: 0.55rem;
+    margin-top: 1rem;
+    padding: 1rem;
+    border: 1px solid #dce5f1;
+    border-radius: 12px;
+    background: #f8fafd;
+    text-align: center;
+}
+
+.reservation-payment[hidden] {
+    display: none;
+}
+
+.reservation-payment-total {
+    color: var(--tech-ink);
+    font-size: 0.9rem;
+}
+
+.reservation-payment-qr {
+    width: 180px;
+    height: 180px;
+    padding: 0.4rem;
+    border: 1px solid #e1e8f1;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.reservation-payment p {
+    max-width: 290px;
+    margin: 0;
+    color: var(--tech-muted);
+    font-size: 0.75rem;
+}
+
+.reservation-payment-link {
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
 .reservation-empty {
     display: grid;
     gap: 0.3rem;
