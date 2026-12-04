@@ -41,6 +41,12 @@
                            value="{{ alumno.categoria }}" required maxlength="20">
                 </div>
                 <div class="mb-3">
+                    <label for="descripcion" class="form-label">Descripción</label>
+                    <textarea id="descripcion" name="descripcion"
+                              class="form-control" rows="4" maxlength="2000"
+                              placeholder="Describe las características del producto.">{{ alumno.get('descripcion', '') }}</textarea>
+                </div>
+                <div class="mb-3">
                     <label for="precio" class="form-label">Precio (MXN)</label>
                     <input id="precio" name="precio" type="number"
                            class="form-control" required min="0.01"
@@ -74,7 +80,7 @@
                 <div class="d-flex gap-2 flex-wrap mt-4">
                     <button type="submit" class="btn btn-primary">Guardar cambios</button>
                     <a class="btn btn-outline-secondary"
-                       href="{{ url_for('inicio') }}#lista">Cancelar</a>
+                       href="{{ url_for('admin_panel') }}">Cancelar</a>
                 </div>
             </form>
         </section>

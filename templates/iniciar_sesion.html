@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Iniciar sesión | ELECTRO TECH{% endblock %}
+
+{% block contenido %}
+<section class="auth-panel">
+    <p class="eyebrow eyebrow-blue">BIENVENIDO</p>
+    <h1>Iniciar sesión</h1>
+    <p class="section-subtitle">Accede a tus reservas y a tu cuenta.</p>
+    {% if error %}
+    <div class="alert alert-danger" role="alert">{{ error }}</div>
+    {% endif %}
+    <form method="post" class="product-form">
+        <input type="hidden" name="next" value="{{ siguiente }}">
+        <div class="mb-3">
+            <label for="correo" class="form-label">Correo electrónico</label>
+            <input id="correo" name="correo" type="email" class="form-control"
+                   required maxlength="254" autocomplete="email">
+        </div>
+        <div class="mb-3">
+            <label for="contrasena" class="form-label">Contraseña</label>
+            <input id="contrasena" name="contrasena" type="password"
+                   class="form-control" required autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn btn-primary">Iniciar sesión</button>
+    </form>
+    <p class="auth-switch">
+        ¿No tienes cuenta?
+        <a href="{{ url_for('registro', next=siguiente) }}">Regístrate</a>
+    </p>
+</section>
+{% endblock %}

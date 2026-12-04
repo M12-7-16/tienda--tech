@@ -14,7 +14,7 @@
           href="{{ url_for('static', filename='estilos.css') }}">
 </head>
 
-<body>
+<body data-autenticado="{{ 'true' if usuario else 'false' }}">
     <nav class="navbar navbar-expand-xl store-navbar" aria-label="Menú principal">
         <div class="container store-container">
             <a class="navbar-brand store-brand" href="{{ url_for('inicio') }}">
@@ -70,17 +70,36 @@
                         <a class="nav-link"
                            href="{{ url_for('ver_carrito') }}">Mis reservas</a>
                     </li>
+                    {% if es_admin %}
                     <li class="nav-item">
-                        <a class="nav-link nav-link-account"
-                           href="{{ url_for('inicio') }}#mi-cuenta">
-                            <svg viewBox="0 0 24 24" aria-hidden="true"
-                                 focusable="false">
-                                <circle cx="12" cy="8" r="3.5"></circle>
-                                <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0"></path>
-                            </svg>
-                            Mi cuenta
+                        <a class="nav-link" href="{{ url_for('admin_panel') }}">
+                            Administración
                         </a>
                     </li>
+                    {% endif %}
+                    {% if usuario %}
+                    <li class="nav-item">
+                        <span class="nav-link">{{ usuario.nombre }}</span>
+                    </li>
+                    <li class="nav-item">
+                        <form method="post" action="{{ url_for('cerrar_sesion') }}">
+                            <button class="nav-link nav-link-button" type="submit">
+                                Cerrar sesión
+                            </button>
+                        </form>
+                    </li>
+                    {% else %}
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('iniciar_sesion') }}">
+                            Iniciar sesión
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('registro') }}">
+                            Crear cuenta
+                        </a>
+                    </li>
+                    {% endif %}
                 </ul>
             </div>
         </div>
