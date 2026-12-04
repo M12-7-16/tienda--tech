@@ -1,33 +1,51 @@
-import base64
-import json
 from io import BytesIO
 from decimal import Decimal, InvalidOperation
+from functools import wraps
 
 import qrcode
 from flask import (
     Flask,
     abort,
+    g,
     jsonify,
     redirect,
     render_template,
     request,
     send_file,
+    session,
     url_for,
 )
 from pymongo import MongoClient
-from pymongo.errors import CollectionInvalid, PyMongoError
+from pymongo.errors import (
+    CollectionInvalid,
+    DuplicateKeyError,
+    PyMongoError,
+)
 from bson import ObjectId
 from datetime import datetime, timedelta, timezone
 import os
 from threading import Lock
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote
-from urllib.request import Request as HttpRequest, urlopen
+from urllib.parse import urlsplit
 import uuid
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
+secret_key = os.environ.get("FLASK_SECRET_KEY")
+if os.environ.get("RENDER") and not secret_key:
+    raise RuntimeError("Configura FLASK_SECRET_KEY en Render.")
+app.secret_key = secret_key or os.urandom(32)
+cookie_secure = os.environ.get("FLASK_COOKIE_SECURE")
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=(
+        cookie_secure.lower() == "true"
+        if cookie_secure is not None
+        else bool(os.environ.get("RENDER"))
+    ),
+)
 
 mongo_uri = os.environ.get("MONGO_URI")
 if not mongo_uri:
@@ -43,14 +61,9 @@ cliente = MongoClient(
 base_datos = cliente["base_tech"]
 alumnos = base_datos["productos"]
 reservas = base_datos["reservas"]
-pedidos = base_datos["pedidos"]
+usuarios = base_datos["usuarios"]
 DURACION_RESERVA_MINUTOS = 5
-MONEDA_PAGO = "MXN"
 MAX_PRECIO_CENTAVOS = 9_999_999_999
-
-
-class PayPalError(Exception):
-    pass
 
 _inicializacion_lock = Lock()
 _base_datos_inicializada = False
@@ -111,7 +124,7 @@ def inicializar_base_datos():
         if _base_datos_inicializada:
             return
         nombres_colecciones = base_datos.list_collection_names()
-        for nombre in ("reservas", "pedidos"):
+        for nombre in ("reservas", "usuarios"):
             if nombre not in nombres_colecciones:
                 try:
                     base_datos.create_collection(nombre)
@@ -126,8 +139,7 @@ def inicializar_base_datos():
         reservas.create_index([("estado", 1), ("vence_en", 1)])
         reservas.create_index([("reserva_id", 1), ("estado", 1)])
         reservas.create_index("vence_en")
-        pedidos.create_index("reserva_id")
-        pedidos.create_index("paypal_order_id", unique=True, sparse=True)
+        usuarios.create_index("correo", unique=True)
         alumnos.update_many(
             {"existencias": {"$exists": False}},
             {"$set": {"existencias": 0, "reservadas": 0}},
@@ -140,6 +152,48 @@ def inicializar_base_datos():
             {"reservadas": None},
             {"$set": {"reservadas": 0}},
         )
+        alumnos.update_many(
+            {"descripcion": {"$exists": False}},
+            {"$set": {"descripcion": ""}},
+        )
+        alumnos.update_many(
+            {"descripcion": None},
+            {"$set": {"descripcion": ""}},
+        )
+        reservas.update_many(
+            {"pago_pedido_id": {"$exists": True}},
+            {"$unset": {"pago_pedido_id": ""}},
+        )
+        correo_admin = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+        contrasena_admin = os.environ.get("ADMIN_PASSWORD", "")
+        if bool(correo_admin) != bool(contrasena_admin):
+            raise RuntimeError(
+                "Configura ADMIN_EMAIL y ADMIN_PASSWORD para habilitar "
+                "el panel de administración."
+            )
+        if not correo_admin:
+            raise RuntimeError(
+                "Configura ADMIN_EMAIL y ADMIN_PASSWORD para habilitar "
+                "el panel de administración."
+            )
+        if len(contrasena_admin) < 12:
+            raise RuntimeError("ADMIN_PASSWORD debe tener al menos 12 caracteres.")
+        admin = usuarios.find_one({"correo": correo_admin})
+        if admin is None:
+            usuarios.insert_one({
+                "nombre": "Administrador",
+                "correo": correo_admin,
+                "direccion": "",
+                "contrasena": generate_password_hash(contrasena_admin),
+                "rol": "admin",
+                "reserva_id": uuid.uuid4().hex,
+                "creada_en": ahora_utc(),
+            })
+        elif admin.get("rol") != "admin":
+            usuarios.update_one(
+                {"_id": admin["_id"]},
+                {"$set": {"rol": "admin"}},
+            )
         _base_datos_inicializada = True
 
 
@@ -171,15 +225,6 @@ def liberar_reservas_vencidas():
             )
             if actual is None:
                 return
-            pago = pedidos.find_one(
-                {
-                    "_id": actual.get("pago_pedido_id"),
-                    "estado": "capturando",
-                },
-                session=sesion,
-            ) if actual.get("pago_pedido_id") else None
-            if pago:
-                return
             resultado = alumnos.update_one(
                 {
                     "_id": actual["producto_id"],
@@ -192,14 +237,6 @@ def liberar_reservas_vencidas():
                 raise RuntimeError(
                     "No se pudo liberar el inventario de una reserva vencida."
                 )
-            pedidos.update_many(
-                {
-                    "reserva_object_id": actual["_id"],
-                    "estado": {"$in": ["creando", "pendiente", "capturando"]},
-                },
-                {"$set": {"estado": "expirado"}},
-                session=sesion,
-            )
             reservas.delete_one(
                 {"_id": actual["_id"], "estado": "activa"},
                 session=sesion,
@@ -218,15 +255,12 @@ def limpiar_reservas_vencidas():
         "agregar",
         "editar",
         "eliminar",
-        "api_reserva_visitante",
+        "registro",
+        "iniciar_sesion",
+        "cerrar_sesion",
+        "admin_panel",
         "api_reservas",
         "api_cancelar_reserva",
-        "api_confirmar_reserva",
-        "api_pagar_reserva",
-        "api_estado_pago_paypal",
-        "codigo_qr_pago_paypal",
-        "retorno_pago_paypal",
-        "cancelar_pago_paypal",
         "api_productos",
         "api_producto",
     }
@@ -238,18 +272,132 @@ def limpiar_reservas_vencidas():
         or request.path == "/carrito"
         or request.path.startswith("/api/reservas")
         or request.path.startswith("/api/productos")
-        or request.endpoint in {"retorno_pago_paypal", "cancelar_pago_paypal"}
     ):
         liberar_reservas_vencidas()
 
 
 def obtener_reserva_id():
-    reserva_id = request.headers.get("X-Reserva-Id", "")
-    if len(reserva_id) != 32 or any(
-        caracter not in "0123456789abcdef" for caracter in reserva_id
+    usuario = obtener_usuario_actual()
+    if usuario is None:
+        abort(401, description="Inicia sesión para consultar o crear reservas.")
+    return usuario["reserva_id"]
+
+
+def obtener_usuario_actual():
+    if hasattr(g, "usuario"):
+        return g.usuario
+    usuario_id = session.get("usuario_id")
+    if not isinstance(usuario_id, str) or not ObjectId.is_valid(usuario_id):
+        g.usuario = None
+        return None
+    g.usuario = usuarios.find_one(
+        {"_id": ObjectId(usuario_id)},
+        {"contrasena": 0, "direccion": 0},
+    )
+    return g.usuario
+
+
+def es_ruta_local(ruta):
+    if not isinstance(ruta, str):
+        return False
+    analizada = urlsplit(ruta)
+    return (
+        not analizada.scheme
+        and not analizada.netloc
+        and analizada.path.startswith("/")
+        and not analizada.path.startswith("//")
+        and "\\" not in ruta
+    )
+
+
+def requiere_admin(vista):
+    @wraps(vista)
+    def protegida(*args, **kwargs):
+        usuario = obtener_usuario_actual()
+        if usuario is None:
+            if request.path.startswith("/api/"):
+                abort(401, description="Inicia sesión como administrador.")
+            return redirect(url_for("iniciar_sesion", next=request.url))
+        if usuario.get("rol") != "admin":
+            abort(403, description="No tienes permiso para administrar productos.")
+        return vista(*args, **kwargs)
+
+    return protegida
+
+
+def autorizar_admin_api():
+    usuario = obtener_usuario_actual()
+    if usuario is None:
+        abort(401, description="Inicia sesión como administrador.")
+    if usuario.get("rol") != "admin":
+        abort(403, description="No tienes permiso para administrar productos.")
+
+
+def leer_datos_registro(datos):
+    nombre = datos.get("nombre", "")
+    correo = datos.get("correo", "")
+    direccion = datos.get("direccion", "")
+    contrasena = datos.get("contrasena", "")
+    if not all(
+        isinstance(valor, str)
+        for valor in (nombre, correo, direccion, contrasena)
     ):
-        abort(400, description="El folio de visitante no es válido.")
-    return reserva_id
+        raise ValueError("Completa todos los campos con texto válido.")
+    nombre = nombre.strip()
+    correo = correo.strip().lower()
+    direccion = direccion.strip()
+    if correo.count("@") == 1:
+        parte_local, dominio = correo.split("@", 1)
+    else:
+        parte_local, dominio = "", ""
+    if not nombre or len(nombre) > 80:
+        raise ValueError("El nombre es obligatorio y no debe superar 80 caracteres.")
+    if (
+        len(correo) > 254
+        or not parte_local
+        or len(parte_local) > 64
+        or "." not in dominio
+        or any(not etiqueta for etiqueta in dominio.split("."))
+        or any(caracter.isspace() for caracter in correo)
+    ):
+        raise ValueError("Ingresa un correo electrónico válido.")
+    if not direccion or len(direccion) > 250:
+        raise ValueError("La dirección es obligatoria y no debe superar 250 caracteres.")
+    if len(contrasena) < 8 or len(contrasena) > 128:
+        raise ValueError("La contraseña debe tener entre 8 y 128 caracteres.")
+    return {
+        "nombre": nombre,
+        "correo": correo,
+        "direccion": direccion,
+        "contrasena": contrasena,
+    }
+
+
+def redirect_seguro(ruta, defecto):
+    return redirect(ruta if es_ruta_local(ruta) else defecto)
+
+
+@app.context_processor
+def inyectar_usuario():
+    usuario = getattr(g, "usuario", None)
+    if usuario is None and session.get("usuario_id"):
+        usuario = obtener_usuario_actual()
+    g.usuario = usuario
+    return {
+        "usuario": usuario,
+        "es_admin": bool(usuario and usuario.get("rol") == "admin"),
+    }
+
+
+@app.before_request
+def cargar_usuario():
+    if request.endpoint == "static":
+        g.usuario = None
+        return
+    if session.get("usuario_id"):
+        g.usuario = obtener_usuario_actual()
+    else:
+        g.usuario = None
 
 
 def leer_cantidad(datos):
@@ -282,22 +430,12 @@ def buscar_reserva_id(id):
 
 def reserva_json(reserva):
     producto = alumnos.find_one({"_id": reserva["producto_id"]})
-    precio_centavos = obtener_precio_centavos(producto) if producto else 0
     return {
         "id": str(reserva["_id"]),
         "reserva_id": reserva["reserva_id"],
         "producto_id": str(reserva["producto_id"]),
         "producto": producto["nombre"] if producto else "Producto",
         "cantidad": reserva["cantidad"],
-        "precio_unitario": formatear_precio(precio_centavos),
-        "total": formatear_precio(precio_centavos * reserva["cantidad"]),
-        "moneda": MONEDA_PAGO,
-        "pago_pedido_id": (
-            str(reserva["pago_pedido_id"])
-            if reserva.get("pago_pedido_id")
-            else None
-        ),
-        "pago_estado": reserva.get("_pago_estado"),
         "estado": reserva["estado"],
         "creada_en": reserva["creada_en"].isoformat(),
         "vence_en": reserva["vence_en"].isoformat(),
@@ -355,6 +493,12 @@ def leer_formulario(
         abort(400, description="Completa nombre, categoría y estado.")
     if len(nombre) > 80 or len(categoria) > 20:
         abort(400, description="Máximo: nombre 80 y categoría 20.")
+    descripcion = datos.get("descripcion", "")
+    if not isinstance(descripcion, str):
+        abort(400, description="La descripción debe contener texto.")
+    descripcion = descripcion.strip()
+    if len(descripcion) > 2000:
+        abort(400, description="La descripción no puede superar 2000 caracteres.")
     if estado not in ["Disponible", "Agotado"]:
         abort(400, description="Selecciona un estado válido.")
     existencias = datos.get("existencias", existencias_actuales)
@@ -376,6 +520,7 @@ def leer_formulario(
     return {
         "nombre": nombre,
         "categoria": categoria,
+        "descripcion": descripcion,
         "estado": estado,
         "existencias": existencias,
         "precio_centavos": precio_centavos,
@@ -414,6 +559,81 @@ def inicio():
     return render_template("index.html", alumnos=lista)
 
 
+@app.route("/registro", methods=["GET", "POST"])
+def registro():
+    siguiente = request.values.get("next", "")
+    if request.method == "POST":
+        try:
+            datos = leer_datos_registro(request.form)
+        except ValueError as error:
+            return render_template(
+                "registro.html",
+                error=str(error),
+                datos=request.form,
+                siguiente=siguiente,
+            ), 400
+        reserva_id = uuid.uuid4().hex
+        try:
+            resultado = usuarios.insert_one({
+                "nombre": datos["nombre"],
+                "correo": datos["correo"],
+                "direccion": datos["direccion"],
+                "contrasena": generate_password_hash(datos["contrasena"]),
+                "rol": "usuario",
+                "reserva_id": reserva_id,
+                "creada_en": ahora_utc(),
+            })
+        except DuplicateKeyError:
+            return render_template(
+                "registro.html",
+                error="Ya existe una cuenta con ese correo electrónico.",
+                datos=request.form,
+                siguiente=siguiente,
+            ), 409
+        session.clear()
+        session["usuario_id"] = str(resultado.inserted_id)
+        session["reserva_id"] = reserva_id
+        return redirect_seguro(siguiente, url_for("inicio"))
+    return render_template(
+        "registro.html",
+        datos={},
+        siguiente=siguiente,
+    )
+
+
+@app.route("/iniciar-sesion", methods=["GET", "POST"])
+def iniciar_sesion():
+    siguiente = request.values.get("next", "")
+    if request.method == "POST":
+        correo = request.form.get("correo", "").strip().lower()
+        contrasena = request.form.get("contrasena", "")
+        usuario = usuarios.find_one({"correo": correo})
+        if (
+            usuario is None
+            or not isinstance(contrasena, str)
+            or not check_password_hash(usuario["contrasena"], contrasena)
+        ):
+            return render_template(
+                "iniciar_sesion.html",
+                error="El correo o la contraseña no son correctos.",
+                siguiente=siguiente,
+            ), 401
+        session.clear()
+        session["usuario_id"] = str(usuario["_id"])
+        session["reserva_id"] = usuario["reserva_id"]
+        return redirect_seguro(siguiente, url_for("inicio"))
+    return render_template(
+        "iniciar_sesion.html",
+        siguiente=siguiente,
+    )
+
+
+@app.route("/cerrar-sesion", methods=["POST"])
+def cerrar_sesion():
+    session.clear()
+    return redirect(url_for("inicio"))
+
+
 @app.route("/carrito")
 def ver_carrito():
     return render_template("carrito.html")
@@ -441,186 +661,6 @@ def enlace_ficha_producto(id):
     return url_for("ficha_producto", id=id, _external=True)
 
 
-def url_publica(endpoint, **valores):
-    ruta = url_for(endpoint, **valores)
-    base_url = os.environ.get("APP_BASE_URL", "").strip().rstrip("/")
-    if base_url:
-        return f"{base_url}{ruta}"
-    return url_for(endpoint, _external=True, **valores)
-
-
-def paypal_configuracion():
-    client_id = os.environ.get("PAYPAL_CLIENT_ID", "").strip()
-    client_secret = os.environ.get("PAYPAL_CLIENT_SECRET", "").strip()
-    if not client_id or not client_secret:
-        raise PayPalError(
-            "Configura PAYPAL_CLIENT_ID y PAYPAL_CLIENT_SECRET para aceptar pagos."
-        )
-    entorno = os.environ.get("PAYPAL_ENV", "sandbox").strip().lower()
-    urls = {
-        "sandbox": "https://api-m.sandbox.paypal.com",
-        "live": "https://api-m.paypal.com",
-    }
-    if entorno not in urls:
-        raise PayPalError("PAYPAL_ENV debe ser sandbox o live.")
-    return client_id, client_secret, urls[entorno]
-
-
-def paypal_json_request(peticion):
-    try:
-        with urlopen(peticion, timeout=15) as respuesta:
-            datos = json.loads(respuesta.read().decode("utf-8"))
-            if not isinstance(datos, dict):
-                raise PayPalError("PayPal devolvió una respuesta inválida.")
-            return datos
-    except HTTPError as error:
-        app.logger.warning("PayPal returned HTTP %s.", error.code)
-        raise PayPalError(
-            "PayPal no pudo completar la operación. Inténtalo nuevamente."
-        ) from None
-    except (URLError, TimeoutError, OSError):
-        app.logger.warning("PayPal could not be reached.")
-        raise PayPalError(
-            "No fue posible conectar con PayPal. Inténtalo nuevamente."
-        ) from None
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        app.logger.warning("PayPal returned an invalid response.")
-        raise PayPalError(
-            "PayPal devolvió una respuesta inválida. Inténtalo nuevamente."
-        ) from None
-
-
-def paypal_access_token():
-    client_id, client_secret, api_base = paypal_configuracion()
-    credenciales = base64.b64encode(
-        f"{client_id}:{client_secret}".encode("utf-8")
-    ).decode("ascii")
-    peticion = HttpRequest(
-        f"{api_base}/v1/oauth2/token",
-        data=b"grant_type=client_credentials",
-        headers={
-            "Authorization": f"Basic {credenciales}",
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Accept": "application/json",
-        },
-        method="POST",
-    )
-    respuesta = paypal_json_request(peticion)
-    token = respuesta.get("access_token")
-    if not isinstance(token, str) or not token:
-        raise PayPalError("PayPal no entregó un token de acceso válido.")
-    return token, api_base
-
-
-def paypal_api(method, path, datos=None, request_id=None):
-    token, api_base = paypal_access_token()
-    cuerpo = None if datos is None else json.dumps(datos).encode("utf-8")
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-    }
-    if request_id:
-        headers["PayPal-Request-Id"] = request_id
-    peticion = HttpRequest(
-        f"{api_base}{path}",
-        data=cuerpo,
-        headers=headers,
-        method=method,
-    )
-    return paypal_json_request(peticion)
-
-
-def crear_orden_paypal(pedido):
-    pedido_id = str(pedido["_id"])
-    respuesta = paypal_api(
-        "POST",
-        "/v2/checkout/orders",
-        {
-            "intent": "CAPTURE",
-            "purchase_units": [{
-                "custom_id": pedido_id,
-                "reference_id": pedido_id,
-                "description": pedido["producto"][:127],
-                "amount": {
-                    "currency_code": MONEDA_PAGO,
-                    "value": formatear_precio(pedido["total_centavos"]),
-                },
-            }],
-            "application_context": {
-                "brand_name": "ELECTRO TECH",
-                "user_action": "PAY_NOW",
-                "return_url": url_publica(
-                    "retorno_pago_paypal",
-                    pedido_id=pedido_id,
-                    return_key=pedido["return_key"],
-                ),
-                "cancel_url": url_publica(
-                    "cancelar_pago_paypal",
-                    pedido_id=pedido_id,
-                    cancel_key=pedido["cancel_key"],
-                ),
-            },
-        },
-        request_id=pedido_id,
-    )
-    if respuesta.get("status") != "CREATED":
-        raise PayPalError("PayPal no creó la orden de pago.")
-    aprobacion = next(
-        (
-            enlace.get("href")
-            for enlace in respuesta.get("links", [])
-            if enlace.get("rel") == "approve"
-        ),
-        None,
-    )
-    if not isinstance(aprobacion, str) or not aprobacion.startswith("https://"):
-        raise PayPalError("PayPal no proporcionó un enlace de aprobación válido.")
-    return respuesta["id"], aprobacion
-
-
-def validar_captura_paypal(respuesta, pedido):
-    if respuesta.get("id") != pedido.get("paypal_order_id"):
-        return None
-    unidades = respuesta.get("purchase_units", [])
-    if len(unidades) != 1 or unidades[0].get("custom_id") != str(pedido["_id"]):
-        return None
-    capturas = unidades[0].get("payments", {}).get("captures", [])
-    for captura in capturas:
-        importe = captura.get("amount", {})
-        if captura.get("status") != "COMPLETED":
-            continue
-        if importe.get("currency_code") != pedido["moneda"]:
-            continue
-        try:
-            importe_centavos = precio_a_centavos(importe.get("value"))
-        except ValueError:
-            continue
-        if importe_centavos == pedido["total_centavos"]:
-            return captura.get("id")
-    return None
-
-
-def datos_pago_json(pedido):
-    return {
-        "pedido_id": str(pedido["_id"]),
-        "estado": pedido["estado"],
-        "total": formatear_precio(pedido["total_centavos"]),
-        "moneda": pedido["moneda"],
-        "qr_url": url_for(
-            "codigo_qr_pago_paypal",
-            token=pedido["qr_token"],
-        ),
-        "aprobacion_url": pedido["paypal_approval_url"],
-        "verificar_url": url_for(
-            "retorno_pago_paypal",
-            pedido_id=str(pedido["_id"]),
-            return_key=pedido["return_key"],
-            token=pedido["paypal_order_id"],
-        ),
-    }
-
-
 @app.route("/producto/<id>/qr.png")
 def codigo_qr(id):
     buscar_alumno(id)
@@ -631,35 +671,30 @@ def codigo_qr(id):
     return send_file(archivo, mimetype="image/png")
 
 
-@app.route("/pagos/paypal/qr/<token>.png")
-def codigo_qr_pago_paypal(token):
-    pedido = pedidos.find_one({"qr_token": token})
-    if pedido is None or pedido.get("estado") not in {
-        "creando",
-        "pendiente",
-        "capturando",
-    }:
-        abort(404, description="El código de pago ya no está disponible.")
-    imagen = qrcode.make(pedido["paypal_approval_url"])
-    archivo = BytesIO()
-    imagen.save(archivo, format="PNG")
-    archivo.seek(0)
-    return send_file(
-        archivo,
-        mimetype="image/png",
-        max_age=0,
-        headers={"Cache-Control": "no-store"},
-    )
+@app.route("/admin")
+@requiere_admin
+def admin_panel():
+    lista = list(alumnos.find().sort("nombre", 1))
+    for producto in lista:
+        producto["precio"] = formatear_precio(obtener_precio_centavos(producto))
+        producto["disponibles"] = max(
+            0,
+            int(producto.get("existencias", 0))
+            - int(producto.get("reservadas", 0)),
+        )
+    return render_template("admin.html", alumnos=lista)
 
 
 @app.route("/agregar", methods=["POST"])
+@requiere_admin
 def agregar():
     datos = leer_formulario()
     datos["reservadas"] = 0
     alumnos.insert_one(datos)
-    return redirect(url_for("inicio"))
+    return redirect(url_for("admin_panel"))
 
 @app.route("/editar/<id>", methods=["GET", "POST"])
+@requiere_admin
 def editar(id):
     alumno = buscar_alumno(id)
     if request.method == "POST":
@@ -683,11 +718,12 @@ def editar(id):
                     "de las unidades reservadas."
                 ),
             )
-        return redirect(url_for("inicio"))
+        return redirect(url_for("admin_panel"))
     alumno["precio"] = formatear_precio(obtener_precio_centavos(alumno))
     return render_template("editar.html", alumno=alumno)
 
 @app.route("/eliminar/<id>", methods=["POST"])
+@requiere_admin
 def eliminar(id):
     alumno = buscar_alumno(id)
     if alumno.get("reservadas", 0):
@@ -714,21 +750,12 @@ def error_mongo(error):
     return render_template("error.html", mensaje=mensaje), 503
 
 
-@app.errorhandler(PayPalError)
-def error_paypal(error):
-    app.logger.warning("PayPal request failed: %s", error)
-    mensaje = str(error)
-    if request.path.startswith("/api/"):
-        return jsonify({"error": mensaje}), 502
-    return render_template("error.html", mensaje=mensaje), 502
-
-
 @app.errorhandler(400)
+@app.errorhandler(401)
+@app.errorhandler(403)
 @app.errorhandler(404)
 @app.errorhandler(405)
 @app.errorhandler(409)
-@app.errorhandler(410)
-@app.errorhandler(502)
 @app.errorhandler(503)
 def error_peticion(error):
     if request.path.startswith("/api/"):
@@ -736,11 +763,6 @@ def error_peticion(error):
     return render_template(
         "error.html", mensaje=error.description
     ), error.code
-
-
-@app.route("/api/reservas/visitante", methods=["POST"])
-def api_reserva_visitante():
-    return jsonify({"reserva_id": uuid.uuid4().hex}), 201
 
 
 @app.route("/api/reservas", methods=["GET", "POST"])
@@ -755,15 +777,6 @@ def api_reservas():
         }).sort("creada_en", 1)
         for reserva in activas:
             if reserva["vence_en"] > ahora:
-                lista.append(reserva)
-                continue
-            pago = pedidos.find_one({
-                "_id": reserva.get("pago_pedido_id"),
-                "estado": "capturando",
-            }) if reserva.get("pago_pedido_id") else None
-            if pago:
-                reserva["_pago_estado"] = "capturando"
-                reserva["vence_en"] = ahora + timedelta(minutes=2)
                 lista.append(reserva)
         return jsonify([reserva_json(reserva) for reserva in lista])
 
@@ -784,9 +797,6 @@ def api_reservas():
     vence_en = ahora + timedelta(minutes=DURACION_RESERVA_MINUTOS)
 
     def reservar(sesion):
-        existente = reservas.find_one(filtro_reserva, session=sesion)
-        if existente and existente.get("pago_pedido_id"):
-            return "pago_pendiente"
         resultado = alumnos.update_one(
             {
                 "_id": producto_object_id,
@@ -819,8 +829,6 @@ def api_reservas():
         return reservas.find_one(filtro_reserva, session=sesion)
 
     reserva = ejecutar_transaccion(reservar)
-    if reserva == "pago_pendiente":
-        abort(409, description="Completa o cancela el pago PayPal antes de modificar la reserva.")
     if reserva is None:
         if alumnos.find_one({"_id": producto_object_id}) is None:
             abort(404, description="Este producto ya no existe.")
@@ -849,8 +857,6 @@ def api_cancelar_reserva(id):
         )
         if actual is None:
             return False
-        if actual.get("pago_pedido_id"):
-            return "pago_pendiente"
         resultado = alumnos.update_one(
             {
                 "_id": actual["producto_id"],
@@ -861,14 +867,6 @@ def api_cancelar_reserva(id):
         )
         if resultado.modified_count != 1:
             raise RuntimeError("No se pudo liberar el inventario de la reserva.")
-        pedidos.update_many(
-            {
-                "reserva_object_id": actual["_id"],
-                "estado": {"$in": ["creando", "pendiente", "capturando"]},
-            },
-            {"$set": {"estado": "cancelado"}},
-            session=sesion,
-        )
         reservas.delete_one(
             {"_id": actual["_id"], "estado": "activa"},
             session=sesion,
@@ -876,376 +874,9 @@ def api_cancelar_reserva(id):
         return True
 
     resultado_cancelacion = ejecutar_transaccion(cancelar)
-    if resultado_cancelacion == "pago_pendiente":
-        abort(409, description="Cancela primero el pago pendiente en PayPal.")
     if not resultado_cancelacion:
         abort(404, description="La reserva ya no está activa.")
     return "", 204
-
-
-@app.route("/api/reservas/<id>/pagar", methods=["POST"])
-def api_pagar_reserva(id):
-    reserva = buscar_reserva_id(id)
-    producto = alumnos.find_one({"_id": reserva["producto_id"]})
-    if producto is None:
-        abort(409, description="El producto de la reserva ya no está disponible.")
-    precio_centavos = obtener_precio_centavos(producto)
-    if precio_centavos < 1:
-        abort(409, description="Asigna un precio mayor que cero antes de pagar.")
-    paypal_configuracion()
-
-    pedido_id_actual = reserva.get("pago_pedido_id")
-    if pedido_id_actual:
-        pedido_actual = pedidos.find_one({"_id": pedido_id_actual})
-        if pedido_actual and pedido_actual.get("estado") == "pendiente":
-            return jsonify(datos_pago_json(pedido_actual))
-        if pedido_actual and pedido_actual.get("estado") in {"creando", "capturando"}:
-            abort(409, description="Ya se está preparando el pago de esta reserva.")
-
-    pedido = {
-        "_id": ObjectId(),
-        "reserva_object_id": reserva["_id"],
-        "reserva_id": reserva["reserva_id"],
-        "producto_id": reserva["producto_id"],
-        "producto": producto["nombre"],
-        "cantidad": reserva["cantidad"],
-        "precio_unitario_centavos": precio_centavos,
-        "total_centavos": precio_centavos * reserva["cantidad"],
-        "moneda": MONEDA_PAGO,
-        "estado": "creando",
-        "creada_en": ahora_utc(),
-        "qr_token": uuid.uuid4().hex,
-        "cancel_key": uuid.uuid4().hex,
-        "return_key": uuid.uuid4().hex,
-    }
-    pedidos.insert_one(pedido)
-    reclamada = reservas.update_one(
-        {
-            "_id": reserva["_id"],
-            "reserva_id": reserva["reserva_id"],
-            "estado": "activa",
-            "vence_en": {"$gt": ahora_utc()},
-            "$or": [
-                {"pago_pedido_id": {"$exists": False}},
-                {"pago_pedido_id": None},
-            ],
-        },
-        {"$set": {"pago_pedido_id": pedido["_id"]}},
-    )
-    if reclamada.modified_count != 1:
-        pedidos.update_one(
-            {"_id": pedido["_id"]},
-            {"$set": {"estado": "cancelado"}},
-        )
-        actual = reservas.find_one({"_id": reserva["_id"]})
-        pedido_id_actual = actual.get("pago_pedido_id") if actual else None
-        pedido_actual = (
-            pedidos.find_one({"_id": pedido_id_actual})
-            if pedido_id_actual
-            else None
-        )
-        if pedido_actual and pedido_actual.get("estado") == "pendiente":
-            return jsonify(datos_pago_json(pedido_actual))
-        abort(409, description="La reserva cambió y ya no puede iniciar el pago.")
-
-    try:
-        paypal_order_id, approval_url = crear_orden_paypal(pedido)
-    except PayPalError:
-        pedidos.update_one(
-            {"_id": pedido["_id"], "estado": "creando"},
-            {"$set": {"estado": "error"}},
-        )
-        reservas.update_one(
-            {"_id": reserva["_id"], "pago_pedido_id": pedido["_id"]},
-            {"$unset": {"pago_pedido_id": ""}},
-        )
-        raise
-
-    pedidos.update_one(
-        {"_id": pedido["_id"], "estado": "creando"},
-        {
-            "$set": {
-                "estado": "pendiente",
-                "paypal_order_id": paypal_order_id,
-                "paypal_approval_url": approval_url,
-            }
-        },
-    )
-    pedido.update({
-        "estado": "pendiente",
-        "paypal_order_id": paypal_order_id,
-        "paypal_approval_url": approval_url,
-    })
-    return jsonify(datos_pago_json(pedido)), 201
-
-
-@app.route("/api/reservas/<id>/confirmar", methods=["POST"])
-def api_confirmar_reserva(id):
-    abort(
-        410,
-        description="La confirmación directa fue sustituida por el pago con PayPal.",
-    )
-
-
-@app.route("/api/pagos/paypal/<pedido_id>")
-def api_estado_pago_paypal(pedido_id):
-    if not ObjectId.is_valid(pedido_id):
-        abort(404, description="El pago no existe.")
-    reserva_id = obtener_reserva_id()
-    pedido = pedidos.find_one({
-        "_id": ObjectId(pedido_id),
-        "reserva_id": reserva_id,
-    })
-    if pedido is None:
-        abort(404, description="El pago no existe.")
-    respuesta = {"pedido_id": str(pedido["_id"]), "estado": pedido["estado"]}
-    if pedido.get("estado") in {"pendiente", "capturando"}:
-        respuesta.update(datos_pago_json(pedido))
-    return jsonify(respuesta)
-
-
-@app.route("/pagos/paypal/retorno")
-def retorno_pago_paypal():
-    pedido_id = request.args.get("pedido_id", "")
-    paypal_order_id = request.args.get("token", "")
-    if not ObjectId.is_valid(pedido_id):
-        abort(404, description="No encontramos el pedido de pago.")
-    pedido = pedidos.find_one({"_id": ObjectId(pedido_id)})
-    if pedido is None:
-        abort(404, description="No encontramos el pedido de pago.")
-    if request.args.get("return_key") != pedido.get("return_key"):
-        abort(404, description="No encontramos el pedido de pago.")
-    if pedido.get("estado") == "pagado":
-        return render_template(
-            "pago_resultado.html",
-            pedido=pedido,
-            exito=True,
-            mensaje="El pago fue confirmado por PayPal.",
-        )
-    if (
-        pedido.get("estado") not in {"pendiente", "capturando"}
-        or paypal_order_id != pedido.get("paypal_order_id")
-    ):
-        return render_template(
-            "pago_resultado.html",
-            pedido=pedido,
-            exito=False,
-            mensaje="El pago no está pendiente o el enlace de retorno no coincide.",
-        )
-
-    def proteger_reserva(sesion):
-        actual_pedido = pedidos.find_one(
-            {
-                "_id": pedido["_id"],
-                "estado": {"$in": ["pendiente", "capturando"]},
-            },
-            session=sesion,
-        )
-        if actual_pedido is None:
-            return False
-        filtro_reserva = {
-            "_id": pedido["reserva_object_id"],
-            "reserva_id": pedido["reserva_id"],
-            "pago_pedido_id": pedido["_id"],
-            "estado": "activa",
-        }
-        if actual_pedido["estado"] == "pendiente":
-            filtro_reserva["vence_en"] = {"$gt": ahora_utc()}
-        actual = reservas.find_one(filtro_reserva, session=sesion)
-        if actual is None:
-            return False
-        if actual_pedido["estado"] == "pendiente":
-            pedidos.update_one(
-                {"_id": actual_pedido["_id"], "estado": "pendiente"},
-                {"$set": {"estado": "capturando"}},
-                session=sesion,
-            )
-        resultado = reservas.update_one(
-            {"_id": actual["_id"], "estado": "activa"},
-            {
-                "$set": {
-                    "vence_en": ahora_utc() + timedelta(minutes=2),
-                }
-            },
-            session=sesion,
-        )
-        return resultado.modified_count == 1
-
-    if not ejecutar_transaccion(proteger_reserva):
-        return render_template(
-            "pago_resultado.html",
-            pedido=pedido,
-            exito=False,
-            mensaje="La reserva venció antes de que PayPal pudiera confirmar el pago.",
-        )
-    pedido = pedidos.find_one({"_id": pedido["_id"]})
-
-    try:
-        captura_respuesta = paypal_api(
-            "POST",
-            f"/v2/checkout/orders/{quote(paypal_order_id, safe='')}/capture",
-            {},
-            request_id=f"{pedido_id}-capture",
-        )
-    except PayPalError as error:
-        return render_template(
-            "pago_resultado.html",
-            pedido=pedido,
-            exito=False,
-            mensaje=(
-                f"{error} El estado sigue en verificación; recarga esta página "
-                "para reintentar sin generar otro cobro."
-            ),
-        )
-    captura_id = validar_captura_paypal(captura_respuesta, pedido)
-    if not captura_id:
-        app.logger.error("PayPal capture did not match local order %s.", pedido_id)
-        return render_template(
-            "pago_resultado.html",
-            pedido=pedido,
-            exito=False,
-            mensaje="PayPal no confirmó el importe esperado. Contacta con la tienda.",
-        )
-
-    def registrar_pago(sesion):
-        actual_pedido = pedidos.find_one(
-            {"_id": pedido["_id"], "estado": "capturando"},
-            session=sesion,
-        )
-        if actual_pedido is None:
-            return False
-        actual_reserva = reservas.find_one(
-            {
-                "_id": actual_pedido["reserva_object_id"],
-                "reserva_id": actual_pedido["reserva_id"],
-                "pago_pedido_id": actual_pedido["_id"],
-                "estado": "activa",
-                "vence_en": {"$gt": ahora_utc()},
-            },
-            session=sesion,
-        )
-        if actual_reserva is None:
-            return False
-        resultado = alumnos.update_one(
-            {
-                "_id": actual_pedido["producto_id"],
-                "existencias": {"$gte": actual_pedido["cantidad"]},
-                "reservadas": {"$gte": actual_pedido["cantidad"]},
-            },
-            {
-                "$inc": {
-                    "existencias": -actual_pedido["cantidad"],
-                    "reservadas": -actual_pedido["cantidad"],
-                }
-            },
-            session=sesion,
-        )
-        if resultado.modified_count != 1:
-            raise RuntimeError("No se pudo descontar el inventario pagado.")
-        actualizado = pedidos.update_one(
-            {"_id": actual_pedido["_id"], "estado": "capturando"},
-            {
-                "$set": {
-                    "estado": "pagado",
-                    "pagado_en": ahora_utc(),
-                    "paypal_capture_id": captura_id,
-                }
-            },
-            session=sesion,
-        )
-        if actualizado.modified_count != 1:
-            raise RuntimeError("No se pudo registrar el pago confirmado.")
-        reservas.delete_one(
-            {"_id": actual_reserva["_id"], "estado": "activa"},
-            session=sesion,
-        )
-        return True
-
-    if not ejecutar_transaccion(registrar_pago):
-        pedido_actualizado = pedidos.find_one({"_id": pedido["_id"]})
-        if not pedido_actualizado or pedido_actualizado.get("estado") != "pagado":
-            app.logger.error(
-                "PayPal payment %s was captured after its reservation became invalid.",
-                pedido_id,
-            )
-            return render_template(
-                "pago_resultado.html",
-                pedido=pedido,
-                exito=False,
-                mensaje=(
-                    "PayPal recibió el pago, pero la reserva ya no estaba vigente. "
-                    "Contacta con la tienda para resolverlo."
-                ),
-            )
-        pedido = pedido_actualizado
-    else:
-        pedido = pedidos.find_one({"_id": pedido["_id"]})
-
-    return render_template(
-        "pago_resultado.html",
-        pedido=pedido,
-        exito=True,
-        mensaje="El pago fue confirmado por PayPal.",
-    )
-
-
-@app.route("/pagos/paypal/cancelado")
-def cancelar_pago_paypal():
-    pedido_id = request.args.get("pedido_id", "")
-    cancel_key = request.args.get("cancel_key", "")
-    if not ObjectId.is_valid(pedido_id):
-        abort(404, description="No encontramos el pedido de pago.")
-    pedido = pedidos.find_one({
-        "_id": ObjectId(pedido_id),
-        "cancel_key": cancel_key,
-    })
-    if pedido is None:
-        abort(404, description="No encontramos el pedido de pago.")
-    def cancelar(sesion):
-        actual = pedidos.find_one(
-            {"_id": pedido["_id"], "estado": "pendiente"},
-            session=sesion,
-        )
-        if actual is None:
-            return False
-        pedidos.update_one(
-            {"_id": actual["_id"], "estado": "pendiente"},
-            {"$set": {"estado": "cancelado"}},
-            session=sesion,
-        )
-        reservas.update_one(
-            {
-                "_id": actual["reserva_object_id"],
-                "pago_pedido_id": actual["_id"],
-            },
-            {"$unset": {"pago_pedido_id": ""}},
-            session=sesion,
-        )
-        return True
-
-    if ejecutar_transaccion(cancelar):
-        pedido["estado"] = "cancelado"
-    else:
-        pedido = pedidos.find_one({"_id": pedido["_id"]})
-    if pedido.get("estado") == "pagado":
-        return render_template(
-            "pago_resultado.html",
-            pedido=pedido,
-            exito=True,
-            mensaje="El pago ya fue confirmado por PayPal.",
-        )
-    if pedido.get("estado") == "cancelado":
-        mensaje = "El pago fue cancelado. La reserva sigue activa hasta que venza."
-    elif pedido.get("estado") == "expirado":
-        mensaje = "La reserva venció antes de completar el pago."
-    else:
-        mensaje = "El pago está en verificación y no puede cancelarse todavía."
-    return render_template(
-        "pago_resultado.html",
-        pedido=pedido,
-        exito=False,
-        mensaje=mensaje,
-    )
 
 
 @app.route("/ayuda")
@@ -1262,9 +893,9 @@ def producto_json(producto):
         "id": str(producto["_id"]),
         "nombre": producto["nombre"],
         "categoria": producto["categoria"],
+        "descripcion": producto.get("descripcion", ""),
         "estado": producto["estado"],
         "precio": formatear_precio(precio_centavos),
-        "moneda": MONEDA_PAGO,
         "existencias": existencias,
         "reservadas": reservadas,
         "disponibles": max(0, existencias - reservadas),
@@ -1285,6 +916,7 @@ def leer_json(existencias_actuales=0, precio_actual_centavos=0):
 @app.route("/api/productos", methods=["GET", "POST"])
 def api_productos():
     if request.method == "POST":
+        autorizar_admin_api()
         datos = leer_json()
         datos["reservadas"] = 0
         resultado = alumnos.insert_one(datos)
@@ -1298,6 +930,7 @@ def api_productos():
 def api_producto(id):
     producto = buscar_alumno(id)
     if request.method == "PUT":
+        autorizar_admin_api()
         datos = leer_json(
             producto.get("existencias", 0),
             obtener_precio_centavos(producto),
@@ -1320,6 +953,7 @@ def api_producto(id):
             )
         return jsonify(producto_json(buscar_alumno(id)))
     if request.method == "DELETE":
+        autorizar_admin_api()
         resultado = alumnos.delete_one({
             "_id": producto["_id"],
             "reservadas": 0,

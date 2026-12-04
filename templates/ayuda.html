@@ -18,36 +18,30 @@
         </div>
 
         <ol class="mb-4">
-
             <li>
-                En Gestión de inventario, registra el producto, su categoría,
-                precio en MXN, estado y existencias reales.
+                Crea una cuenta con tu nombre, correo electrónico, dirección
+                y contraseña para reservar productos.
             </li>
-
             <li>
-                Presiona Guardar producto para mostrarlo en el catálogo.
+                El administrador accede al panel para agregar productos,
+                descripciones, precios, estado e inventario.
             </li>
-
             <li>
-                Usa Editar para actualizar la información y las existencias.
+                Escanea el QR de la ficha del producto, inicia sesión si hace
+                falta y confirma la cantidad que deseas reservar.
             </li>
-
             <li>
-                Los productos con reservas activas no pueden eliminarse.
+                Las reservas vencen en cinco minutos y se pueden cancelar
+                antes de que termine el contador.
             </li>
-
             <li>
-                Las reservas temporales vencen en cinco minutos; puedes
-                pagarlas con PayPal escaneando el QR o cancelarlas antes de
-                que termine el contador.
+                El servidor debe tener configuradas las variables
+                FLASK_SECRET_KEY, ADMIN_EMAIL y ADMIN_PASSWORD; esta última
+                debe tener al menos 12 caracteres. ADMIN_EMAIL y
+                ADMIN_PASSWORD crean o habilitan al administrador inicial.
+                En producción con HTTPS, activa FLASK_COOKIE_SECURE y configura
+                APP_BASE_URL con la dirección pública para generar los QR.
             </li>
-
-            <li>
-                Configura PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET y APP_BASE_URL
-                pública con HTTPS. PAYPAL_ENV usa sandbox por defecto; usa
-                live y credenciales de producción para cobrar dinero real.
-            </li>
-
         </ol>
 
         <a class="btn btn-primary"

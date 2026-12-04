@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Crear cuenta | ELECTRO TECH{% endblock %}
+
+{% block contenido %}
+<section class="auth-panel">
+    <p class="eyebrow eyebrow-blue">CREA TU CUENTA</p>
+    <h1>Registro de usuario</h1>
+    <p class="section-subtitle">
+        Inicia sesión para reservar productos y consultar tus reservas.
+    </p>
+    {% if error %}
+    <div class="alert alert-danger" role="alert">{{ error }}</div>
+    {% endif %}
+    <form method="post" class="product-form">
+        <input type="hidden" name="next" value="{{ siguiente }}">
+        <div class="mb-3">
+            <label for="nombre" class="form-label">Nombre completo</label>
+            <input id="nombre" name="nombre" class="form-control" required
+                   maxlength="80" autocomplete="name"
+                   value="{{ datos.get('nombre', '') }}">
+        </div>
+        <div class="mb-3">
+            <label for="correo" class="form-label">Correo electrónico</label>
+            <input id="correo" name="correo" type="email" class="form-control"
+                   required maxlength="254" autocomplete="email"
+                   value="{{ datos.get('correo', '') }}">
+        </div>
+        <div class="mb-3">
+            <label for="direccion" class="form-label">Dirección</label>
+            <textarea id="direccion" name="direccion" class="form-control"
+                      required maxlength="250" rows="3"
+                      autocomplete="street-address">{{ datos.get('direccion', '') }}</textarea>
+        </div>
+        <div class="mb-3">
+            <label for="contrasena" class="form-label">Contraseña</label>
+            <input id="contrasena" name="contrasena" type="password"
+                   class="form-control" required minlength="8" maxlength="128"
+                   autocomplete="new-password">
+            <div class="form-text">Usa entre 8 y 128 caracteres.</div>
+        </div>
+        <button type="submit" class="btn btn-primary">Crear cuenta</button>
+    </form>
+    <p class="auth-switch">
+        ¿Ya tienes cuenta?
+        <a href="{{ url_for('iniciar_sesion', next=siguiente) }}">Inicia sesión</a>
+    </p>
+</section>
+{% endblock %}

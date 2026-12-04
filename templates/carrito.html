@@ -15,17 +15,32 @@
             <p class="eyebrow eyebrow-blue">TU CARRITO TEMPORAL</p>
             <h1>Mis reservas</h1>
             <p class="section-subtitle">
-                Paga con PayPal mediante el QR antes de que venza tu reserva.
+                Tus unidades quedan apartadas durante 5 minutos. No se realizan pagos en esta app.
             </p>
         </div>
         <a class="btn btn-primary" href="{{ url_for('inicio') }}#catalogo">
             Seguir explorando
         </a>
     </div>
+    {% if usuario %}
     <div id="estado-reservas" class="reservation-message" role="status"
-         aria-live="polite">Preparando tu folio de visitante…</div>
+         aria-live="polite">Cargando tus reservas…</div>
     <div id="lista-reservas" class="reservation-grid"></div>
+    {% else %}
+    <div class="auth-required">
+        <p>Inicia sesión para ver y administrar las reservas de tu cuenta.</p>
+        <a class="btn btn-primary"
+           href="{{ url_for('iniciar_sesion', next=url_for('ver_carrito')) }}">
+            Iniciar sesión
+        </a>
+        <a class="btn btn-outline-secondary" href="{{ url_for('registro') }}">
+            Crear cuenta
+        </a>
+    </div>
+    {% endif %}
 </section>
 
+{% if usuario %}
 <script src="{{ url_for('static', filename='reservas.js') }}" defer></script>
+{% endif %}
 {% endblock %}

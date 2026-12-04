@@ -30,28 +30,47 @@
         {% if producto.get('precio') is not none %}
         <p class="product-price detail-price">MXN {{ producto.get('precio') }}</p>
         {% endif %}
+        <p class="detail-description">
+            {{ producto.get('descripcion') or 'Descripción no disponible.' }}
+        </p>
         <div class="detail-stock">
             <div><span>Existencias</span><strong>{{ producto.get('existencias', 0) }}</strong></div>
             <div><span>Reservadas</span><strong>{{ producto.get('reservadas', 0) }}</strong></div>
             <div><span>Disponibles</span><strong>{{ producto.get('disponibles', 0) }}</strong></div>
         </div>
-        <p class="detail-description">
-            Información del producto registrada en el catálogo de Electro Tech.
-        </p>
+        {% if producto.get('disponibles', 0) > 0 and producto.get('estado') == 'Disponible' %}
+        <form class="reserve-form reservar-formulario detail-reserve-form"
+              data-producto-id="{{ producto._id }}">
+            <label for="cantidad-producto">Cantidad para reservar</label>
+            <div class="d-flex gap-2">
+                <input id="cantidad-producto" class="form-control"
+                       name="cantidad" type="number" min="1"
+                       max="{{ producto.disponibles }}" value="1" required>
+                <button class="btn btn-primary" type="submit">Reservar</button>
+            </div>
+        </form>
+        {% elif producto.get('estado') != 'Disponible' or producto.get('disponibles', 0) < 1 %}
+        <p class="availability-note">Este producto no está disponible para reservar.</p>
+        {% endif %}
+        <div id="estado-reservas" class="reservation-message" role="status"
+             aria-live="polite"></div>
         <div class="detail-qr">
             <img src="{{ url_for('codigo_qr', id=producto._id) }}"
-                 alt="Código QR para consultar {{ producto.nombre }}">
+                 alt="Código QR para consultar y reservar {{ producto.nombre }}">
             <div>
-                <h2>Comparte esta ficha</h2>
-                <p>Escanea el código QR para abrir la información del producto.</p>
+                <h2>Reserva con el código QR</h2>
+                <p>Escanéalo para abrir esta ficha y confirmar la reserva del producto.</p>
             </div>
         </div>
         <div class="d-flex gap-2 flex-wrap mt-4">
+            {% if es_admin %}
             <a class="btn btn-primary"
                href="{{ url_for('editar', id=producto._id) }}">Editar producto</a>
+            {% endif %}
             <a class="btn btn-outline-secondary"
                href="{{ url_for('inicio') }}#catalogo">Volver al catálogo</a>
         </div>
     </div>
 </section>
+<script src="{{ url_for('static', filename='reservas.js') }}" defer></script>
 {% endblock %}
