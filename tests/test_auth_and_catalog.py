@@ -490,6 +490,13 @@ class MovimientosTests(unittest.TestCase):
         self.assertIn("Demanda por producto", html)
         self.assertIn("data-install-app", html)
 
+    def test_descargar_app_esta_en_navegacion_para_cualquier_usuario(self):
+        with flask_app.test_request_context("/"):
+            html = render_template("base.html")
+
+        self.assertIn("Descargar app", html)
+        self.assertIn("data-install-app", html)
+
     def test_tablero_muestra_cupos_y_demanda_agregada(self):
         producto_id = ObjectId()
         producto = {

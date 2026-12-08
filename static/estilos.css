@@ -211,6 +211,22 @@ select {
     background: transparent;
 }
 
+.install-nav-item {
+    max-width: 16rem;
+}
+
+.store-nav .nav-install-status {
+    display: block;
+    flex-basis: auto;
+    padding: 0 0.7rem 0.35rem;
+    color: #d9e3f2;
+    font-size: 0.68rem;
+}
+
+.store-nav .nav-install-status:empty {
+    display: none;
+}
+
 .nav-link-account {
     display: inline-flex;
     align-items: center;
