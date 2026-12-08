@@ -15,11 +15,142 @@
             <p class="eyebrow eyebrow-blue">PANEL DE ADMINISTRADOR</p>
             <h1>Gestión de productos</h1>
             <p class="section-subtitle">
-                Agrega, describe y actualiza el catálogo y su inventario.
+                Consulta movimientos, cupos, demanda y administra el inventario.
             </p>
         </div>
-        <span class="inventory-count">{{ alumnos|length }} producto(s)</span>
+        <div class="dashboard-actions">
+            <a class="btn btn-outline-primary" href="{{ url_for('validador') }}">
+                Abrir validador <span aria-hidden="true">&rarr;</span>
+            </a>
+            <button class="btn btn-primary" type="button" data-install-app>
+                Descargar app
+            </button>
+            <span class="install-status" role="status" aria-live="polite"
+                  data-install-status></span>
+        </div>
     </div>
+
+    <section class="dashboard-section" aria-labelledby="movimientos-titulo">
+        <div class="dashboard-section-heading">
+            <div>
+                <p class="eyebrow eyebrow-blue">MOVIMIENTOS</p>
+                <h2 id="movimientos-titulo">Reservaciones recientes</h2>
+            </div>
+            <a class="text-link" href="{{ url_for('validador') }}">
+                Abrir validador <span aria-hidden="true">&rarr;</span>
+            </a>
+        </div>
+        <div class="table-responsive dashboard-table-wrap">
+            <table class="table dashboard-table align-middle">
+                <caption class="visually-hidden">Movimientos de reservas recientes</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Folio</th>
+                        <th scope="col">Visitante</th>
+                        <th scope="col">Producto</th>
+                        <th scope="col">Unidades</th>
+                        <th scope="col">Estado</th>
+                        <th scope="col">Actualización</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for reserva in recientes %}
+                    {% set estado = {
+                        'activa': 'RESERVADO',
+                        'utilizada': 'UTILIZADO',
+                        'vencida': 'VENCIDO',
+                        'cancelada': 'CANCELADO'
+                    }.get(reserva.get('estado'), reserva.get('estado', 'DESCONOCIDO')|upper) %}
+                    <tr>
+                        <td data-label="Folio"><code>{{ reserva.get('folio', '—') }}</code></td>
+                        <td data-label="Visitante">{{ reserva.get('visitante', 'Visitante') }}</td>
+                        <td data-label="Producto">{{ reserva.get('producto', 'Producto') }}</td>
+                        <td data-label="Unidades">{{ reserva.get('cantidad', 0) }}</td>
+                        <td data-label="Estado">
+                            <span class="movement-status status-{{ reserva.get('estado', 'desconocido') }}">
+                                {{ estado }}
+                            </span>
+                        </td>
+                        <td data-label="Actualización">{{ reserva.actualizada_texto }}</td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="6" class="table-empty">
+                            Aún no hay movimientos registrados.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="dashboard-section" aria-labelledby="cupos-titulo">
+        <div class="dashboard-section-heading">
+            <div>
+                <p class="eyebrow eyebrow-blue">CAPACIDAD</p>
+                <h2 id="cupos-titulo">Cupos disponibles</h2>
+            </div>
+            <span class="section-subtitle">Unidades disponibles / existencias</span>
+        </div>
+        <div class="capacity-grid">
+            {% for producto in alumnos %}
+            {% set existencias = producto.get('existencias', 0) %}
+            {% set porcentaje = (producto.cupos_disponibles / existencias * 100)|round|int if existencias else 0 %}
+            <article class="capacity-card">
+                <div class="capacity-card-heading">
+                    <h3>{{ producto.nombre }}</h3>
+                    <strong>{{ producto.cupos_disponibles }}/{{ existencias }}</strong>
+                </div>
+                <div class="capacity-meter" role="progressbar"
+                     aria-label="Disponibilidad de {{ producto.nombre }}"
+                     aria-valuemin="0" aria-valuemax="{{ existencias or 1 }}"
+                     aria-valuenow="{{ producto.cupos_disponibles }}">
+                    <span style="width: {{ porcentaje }}%"></span>
+                </div>
+                <p>
+                    {% if producto.get('estado') == 'Disponible' %}
+                    {{ producto.get('reservadas', 0) }} reservadas
+                    {% else %}
+                    Producto marcado como no disponible
+                    {% endif %}
+                </p>
+            </article>
+            {% else %}
+            <p class="table-empty">Agrega productos para consultar su disponibilidad.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="dashboard-section" aria-labelledby="demanda-titulo">
+        <div class="dashboard-section-heading">
+            <div>
+                <p class="eyebrow eyebrow-blue">ÚLTIMOS 30 DÍAS</p>
+                <h2 id="demanda-titulo">Demanda por producto</h2>
+            </div>
+            <span class="section-subtitle">Unidades solicitadas, incluidas reservas canceladas y vencidas</span>
+        </div>
+        <ol class="demand-list">
+            {% for producto in demanda %}
+            {% set max_demanda = demanda[0].demanda if demanda else 0 %}
+            {% set ancho = (producto.demanda / max_demanda * 100)|round|int if max_demanda else 0 %}
+            <li class="demand-item">
+                <span class="demand-rank">{{ loop.index }}</span>
+                <div class="demand-content">
+                    <div class="demand-label">
+                        <strong>{{ producto.nombre }}</strong>
+                        <span>{{ producto.demanda }} unidad(es)</span>
+                    </div>
+                    <div class="demand-meter" aria-hidden="true">
+                        <span style="width: {{ ancho }}%"></span>
+                    </div>
+                </div>
+            </li>
+            {% else %}
+            <li class="table-empty">Aún no hay productos registrados.</li>
+            {% endfor %}
+        </ol>
+    </section>
 
     <section class="inventory-panel">
         <div class="inventory-title">
@@ -97,6 +228,7 @@
             </div>
         </div>
         <form method="post" action="{{ url_for('agregar') }}"
+              enctype="multipart/form-data"
               class="row g-3 product-form">
             <div class="col-md-6">
                 <label for="nombre" class="form-label">Producto</label>
@@ -118,6 +250,14 @@
                 <textarea id="descripcion" name="descripcion"
                           class="form-control" rows="4" maxlength="2000"
                           placeholder="Describe las características del producto."></textarea>
+            </div>
+            <div class="col-12">
+                <label for="imagen" class="form-label">Imagen de referencia (opcional)</label>
+                <input id="imagen" name="imagen" type="file"
+                       class="form-control" accept="image/jpeg,image/png,image/webp">
+                <div class="form-text">
+                    Solo para productos nuevos. JPG, PNG o WebP; máximo 5 MB.
+                </div>
             </div>
             <div class="col-md-3">
                 <label for="estado" class="form-label">Estado</label>

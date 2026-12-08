@@ -610,6 +610,15 @@ select {
     transition: transform 220ms ease;
 }
 
+.product-reference-image {
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    max-height: 190px;
+    padding: 1rem;
+    object-fit: contain;
+}
+
 .product-card:hover .product-visual > svg {
     transform: scale(1.06);
 }
@@ -1353,6 +1362,11 @@ select {
     height: 170px;
 }
 
+.detail-visual > .product-reference-image {
+    max-height: 350px;
+    padding: 1.5rem;
+}
+
 .detail-content > .status-pill {
     margin-bottom: 0.8rem;
 }
@@ -1806,5 +1820,294 @@ section[id] {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
+    }
+}
+
+.dashboard-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+}
+
+.install-status {
+    flex-basis: 100%;
+    color: var(--tech-muted);
+    font-size: 0.75rem;
+}
+
+.install-status:empty {
+    display: none;
+}
+
+.dashboard-section {
+    margin-top: 1.5rem;
+    padding: 1.2rem;
+    border: 1px solid #e5eaf1;
+    border-radius: 12px;
+    background: #fff;
+}
+
+.dashboard-section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.dashboard-section-heading .eyebrow {
+    margin-bottom: 0.25rem;
+}
+
+.dashboard-section-heading h2 {
+    margin: 0;
+    color: var(--tech-navy);
+    font-size: 1.15rem;
+    font-weight: 780;
+}
+
+.dashboard-table {
+    min-width: 760px;
+    margin: 0;
+    font-size: 0.8rem;
+}
+
+.dashboard-table > thead > tr > th {
+    padding: 0.75rem;
+    border-bottom: 1px solid #e6ebf2;
+    color: #64748b;
+    font-size: 0.67rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.dashboard-table > tbody > tr > td {
+    padding: 0.75rem;
+    border-bottom-color: #edf1f6;
+}
+
+.dashboard-table code {
+    color: var(--tech-blue-dark);
+    font-size: 0.73rem;
+    font-weight: 700;
+}
+
+.movement-status {
+    display: inline-flex;
+    padding: 0.28rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.65rem;
+    font-weight: 780;
+    white-space: nowrap;
+}
+
+.status-activa {
+    background: #eaf1ff;
+    color: var(--tech-blue-dark);
+}
+
+.status-utilizada {
+    background: var(--tech-green-bg);
+    color: var(--tech-green);
+}
+
+.status-vencida {
+    background: var(--tech-yellow-bg);
+    color: var(--tech-yellow);
+}
+
+.status-cancelada {
+    background: var(--tech-red-bg);
+    color: var(--tech-red);
+}
+
+.capacity-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+    gap: 0.75rem;
+}
+
+.capacity-card {
+    padding: 0.9rem;
+    border: 1px solid #e5eaf1;
+    border-radius: 10px;
+    background: #fbfcfe;
+}
+
+.capacity-card-heading,
+.demand-label {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.7rem;
+}
+
+.capacity-card-heading h3 {
+    margin: 0;
+    color: var(--tech-ink);
+    font-size: 0.85rem;
+    font-weight: 740;
+}
+
+.capacity-card-heading strong {
+    color: var(--tech-navy);
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+
+.capacity-card > p {
+    margin: 0.4rem 0 0;
+    color: var(--tech-muted);
+    font-size: 0.7rem;
+}
+
+.capacity-meter,
+.demand-meter {
+    height: 8px;
+    overflow: hidden;
+    margin-top: 0.75rem;
+    border-radius: 999px;
+    background: #e8edf5;
+}
+
+.capacity-meter > span,
+.demand-meter > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #2563eb, #60a5fa);
+}
+
+.demand-list {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.demand-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.demand-rank {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 auto;
+    place-items: center;
+    border-radius: 50%;
+    background: #edf3ff;
+    color: var(--tech-blue-dark);
+    font-size: 0.75rem;
+    font-weight: 800;
+}
+
+.demand-content {
+    min-width: 0;
+    flex: 1;
+}
+
+.demand-label strong {
+    color: var(--tech-ink);
+    font-size: 0.8rem;
+}
+
+.demand-label span {
+    color: var(--tech-muted);
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.demand-meter {
+    height: 6px;
+    margin-top: 0.4rem;
+}
+
+.validator-panel {
+    width: min(100%, 680px);
+    margin: 1rem auto;
+    padding: clamp(1.3rem, 4vw, 2rem);
+    border: 1px solid #e1e8f1;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 8px 26px rgb(30 50 80 / 6%);
+}
+
+.validator-panel h1 {
+    margin: 0 0 0.45rem;
+    color: var(--tech-navy);
+    font-size: clamp(1.5rem, 4vw, 2rem);
+    font-weight: 780;
+}
+
+.validator-form {
+    margin-top: 1.4rem;
+}
+
+.validator-message {
+    min-height: 1.6rem;
+    margin-top: 1rem;
+    font-size: 0.82rem;
+    font-weight: 650;
+}
+
+.validator-message-success {
+    color: var(--tech-green);
+}
+
+.validator-message-error {
+    color: var(--tech-red);
+}
+
+@media (max-width: 767.98px) {
+    .dashboard-section-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .dashboard-table {
+        min-width: 0;
+    }
+
+    .dashboard-table > thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+    }
+
+    .dashboard-table > tbody > tr {
+        display: block;
+        padding: 0.5rem 0;
+        border-bottom: 1px solid var(--tech-line);
+    }
+
+    .dashboard-table > tbody > tr > td {
+        display: grid;
+        grid-template-columns: minmax(100px, 0.75fr) minmax(0, 1.25fr);
+        gap: 0.5rem;
+        padding: 0.45rem 0.6rem;
+        border: 0;
+    }
+
+    .dashboard-table > tbody > tr > td::before {
+        color: var(--tech-muted);
+        content: attr(data-label);
+        font-size: 0.68rem;
+        font-weight: 700;
+    }
+
+    .dashboard-table > tbody > tr > td[colspan] {
+        display: block;
+    }
+
+    .dashboard-actions {
+        width: 100%;
     }
 }

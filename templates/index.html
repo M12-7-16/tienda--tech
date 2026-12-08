@@ -73,11 +73,17 @@
                  data-product-category="{{ alumno.categoria|lower }}">
             <div class="product-visual">
                 <span class="product-visual-glow"></span>
+                {% if alumno.imagen_url %}
+                <img class="product-reference-image"
+                     src="{{ alumno.imagen_url }}"
+                     alt="Imagen de referencia de {{ alumno.nombre }}">
+                {% else %}
                 <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
                     <rect x="30" y="30" width="60" height="60" rx="12"></rect>
                     <rect x="42" y="42" width="36" height="36" rx="5"></rect>
                     <path d="M51 53h18M51 60h18M51 67h12M40 20v10m20-10v10m20-10v10M40 90v10m20-10v10m20-10v10M20 40h10m-10 20h10m-10 20h10m60-40h10m-10 20h10m-10 20h10"></path>
                 </svg>
+                {% endif %}
                 <span class="visual-caption">ELECTRO TECH</span>
                 <span class="product-status {% if alumno.get('estado') == 'Disponible' %}status-available{% else %}status-unavailable{% endif %}">
                     <span></span>{{ alumno.get('estado', 'Sin asignar') }}

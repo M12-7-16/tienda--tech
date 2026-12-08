@@ -12,6 +12,11 @@
           href="{{ url_for('static', filename='bootstrap/css/bootstrap.min.css') }}">
     <link rel="stylesheet"
           href="{{ url_for('static', filename='estilos.css') }}">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest') }}">
+    <link rel="icon" href="{{ url_for('static', filename='icons/app-icon.svg') }}"
+          type="image/svg+xml">
+    <link rel="apple-touch-icon"
+          href="{{ url_for('static', filename='icons/app-icon-192.png') }}">
 </head>
 
 <body data-autenticado="{{ 'true' if usuario else 'false' }}">
@@ -119,5 +124,6 @@
 
     <script src="{{ url_for('static', filename='bootstrap/js/bootstrap.bundle.min.js') }}"></script>
     <script src="{{ url_for('static', filename='tienda.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='pwa.js') }}" defer></script>
 </body>
 </html>

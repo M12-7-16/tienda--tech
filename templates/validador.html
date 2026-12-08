@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Validador de reservas | ELECTRO TECH{% endblock %}
+
+{% block contenido %}
+<nav class="page-breadcrumb" aria-label="Ruta de navegación">
+    <a href="{{ url_for('admin_panel') }}">Tablero</a>
+    <span aria-hidden="true">/</span>
+    <span>Validador</span>
+</nav>
+
+<section class="validator-panel">
+    <p class="eyebrow eyebrow-blue">CONTROL DE ACCESO</p>
+    <h1>Validar reservación</h1>
+    <p class="section-subtitle">
+        Ingresa el folio del visitante. Al marcarlo como utilizado se descuentan
+        las unidades del inventario y no se podrá volver a usar.
+    </p>
+    <form class="validator-form" data-validator-form>
+        <label for="folio-reserva" class="form-label">Folio de reservación</label>
+        <div class="d-flex gap-2">
+            <input id="folio-reserva" name="folio" class="form-control"
+                   autocomplete="off" required maxlength="48"
+                   placeholder="Ej. ET-261208-...">
+            <button type="submit" class="btn btn-primary">Validar</button>
+        </div>
+    </form>
+    <div class="validator-message" role="status" aria-live="polite"
+         data-validator-status></div>
+    <a class="btn btn-outline-secondary mt-3"
+       href="{{ url_for('admin_panel') }}">Volver al tablero</a>
+</section>
+<script src="{{ url_for('static', filename='validador.js') }}" defer></script>
+{% endblock %}

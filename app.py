@@ -2,6 +2,7 @@ from io import BytesIO
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 
+from PIL import Image, ImageOps, UnidentifiedImageError
 import qrcode
 from flask import (
     Flask,
@@ -12,6 +13,7 @@ from flask import (
     render_template,
     request,
     send_file,
+    send_from_directory,
     session,
     url_for,
 )
@@ -64,6 +66,9 @@ reservas = base_datos["reservas"]
 usuarios = base_datos["usuarios"]
 DURACION_RESERVA_MINUTOS = 5
 MAX_PRECIO_CENTAVOS = 9_999_999_999
+MAX_IMAGEN_BYTES = 5 * 1024 * 1024
+MAX_IMAGEN_PIXELES = 20_000_000
+app.config["MAX_CONTENT_LENGTH"] = MAX_IMAGEN_BYTES + 64 * 1024
 
 _inicializacion_lock = Lock()
 _base_datos_inicializada = False
@@ -71,7 +76,12 @@ _base_datos_inicializada = False
 
 def consolidar_reservas_repetidas():
     grupos = reservas.aggregate([
-        {"$match": {"estado": "activa"}},
+        {
+            "$match": {
+                "estado": "activa",
+                "folio": {"$exists": False},
+            }
+        },
         {
             "$group": {
                 "_id": {
@@ -89,7 +99,11 @@ def consolidar_reservas_repetidas():
         def consolidar(sesion):
             repetidas = list(
                 reservas.find(
-                    {"_id": {"$in": ids}, "estado": "activa"},
+                    {
+                        "_id": {"$in": ids},
+                        "estado": "activa",
+                        "folio": {"$exists": False},
+                    },
                     session=sesion,
                 )
             )
@@ -116,6 +130,35 @@ def consolidar_reservas_repetidas():
             sesion.with_transaction(consolidar)
 
 
+def crear_folio(reserva_id, creada_en):
+    return f"ET-{creada_en.strftime('%y%m%d')}-{str(reserva_id).upper()}"
+
+
+def migrar_reservas_existentes():
+    for reserva in reservas.find({"folio": {"$exists": False}}):
+        creada_en = reserva.get("creada_en") or ahora_utc()
+        usuario = usuarios.find_one(
+            {"reserva_id": reserva.get("reserva_id")},
+            {"nombre": 1},
+        )
+        producto = alumnos.find_one(
+            {"_id": reserva["producto_id"]},
+            {"nombre": 1},
+        )
+        actualizacion = {
+            "folio": crear_folio(reserva["_id"], creada_en),
+            "visitante": usuario.get("nombre", "Visitante") if usuario else "Visitante",
+            "producto": producto.get("nombre", "Producto") if producto else "Producto",
+            "actualizada_en": creada_en,
+        }
+        if usuario:
+            actualizacion["usuario_id"] = usuario["_id"]
+        reservas.update_one(
+            {"_id": reserva["_id"], "folio": {"$exists": False}},
+            {"$set": actualizacion},
+        )
+
+
 def inicializar_base_datos():
     global _base_datos_inicializada
     if _base_datos_inicializada:
@@ -132,14 +175,17 @@ def inicializar_base_datos():
                     if nombre not in base_datos.list_collection_names():
                         raise
         consolidar_reservas_repetidas()
-        reservas.create_index(
-            [("reserva_id", 1), ("producto_id", 1)],
-            unique=True,
-        )
+        for indice in reservas.list_indexes():
+            if (
+                indice.get("unique")
+                and dict(indice["key"]) == {"reserva_id": 1, "producto_id": 1}
+            ):
+                reservas.drop_index(indice["name"])
         reservas.create_index([("estado", 1), ("vence_en", 1)])
         reservas.create_index([("reserva_id", 1), ("estado", 1)])
         reservas.create_index("vence_en")
         usuarios.create_index("correo", unique=True)
+        usuarios.create_index("reserva_id", unique=True)
         alumnos.update_many(
             {"existencias": {"$exists": False}},
             {"$set": {"existencias": 0, "reservadas": 0}},
@@ -164,6 +210,10 @@ def inicializar_base_datos():
             {"pago_pedido_id": {"$exists": True}},
             {"$unset": {"pago_pedido_id": ""}},
         )
+        migrar_reservas_existentes()
+        reservas.create_index("folio", unique=True)
+        reservas.create_index([("actualizada_en", -1)])
+        reservas.create_index([("creada_en", -1)])
         correo_admin = os.environ.get("ADMIN_EMAIL", "").strip().lower()
         contrasena_admin = os.environ.get("ADMIN_PASSWORD", "")
         if bool(correo_admin) != bool(contrasena_admin):
@@ -237,10 +287,18 @@ def liberar_reservas_vencidas():
                 raise RuntimeError(
                     "No se pudo liberar el inventario de una reserva vencida."
                 )
-            reservas.delete_one(
+            actualizado = reservas.update_one(
                 {"_id": actual["_id"], "estado": "activa"},
+                {
+                    "$set": {
+                        "estado": "vencida",
+                        "actualizada_en": ahora_utc(),
+                    }
+                },
                 session=sesion,
             )
+            if actualizado.modified_count != 1:
+                raise RuntimeError("No se pudo registrar la reserva vencida.")
 
         ejecutar_transaccion(liberar)
 
@@ -251,6 +309,7 @@ def limpiar_reservas_vencidas():
         "inicio",
         "ver_carrito",
         "ficha_producto",
+        "imagen_producto",
         "codigo_qr",
         "agregar",
         "editar",
@@ -259,8 +318,10 @@ def limpiar_reservas_vencidas():
         "iniciar_sesion",
         "cerrar_sesion",
         "admin_panel",
+        "validador",
         "api_reservas",
         "api_cancelar_reserva",
+        "api_validar_reserva",
         "api_productos",
         "api_producto",
     }
@@ -270,7 +331,10 @@ def limpiar_reservas_vencidas():
     if (
         request.path == "/"
         or request.path == "/carrito"
+        or request.path == "/admin"
+        or request.path == "/validador"
         or request.path.startswith("/api/reservas")
+        or request.path.startswith("/api/admin/reservas")
         or request.path.startswith("/api/productos")
     ):
         liberar_reservas_vencidas()
@@ -391,7 +455,7 @@ def inyectar_usuario():
 
 @app.before_request
 def cargar_usuario():
-    if request.endpoint == "static":
+    if request.endpoint in {"static", "service_worker"}:
         g.usuario = None
         return
     if session.get("usuario_id"):
@@ -432,12 +496,20 @@ def reserva_json(reserva):
     producto = alumnos.find_one({"_id": reserva["producto_id"]})
     return {
         "id": str(reserva["_id"]),
+        "folio": reserva.get("folio", crear_folio(reserva["_id"], reserva["creada_en"])),
         "reserva_id": reserva["reserva_id"],
         "producto_id": str(reserva["producto_id"]),
-        "producto": producto["nombre"] if producto else "Producto",
+        "producto": reserva.get(
+            "producto",
+            producto["nombre"] if producto else "Producto",
+        ),
         "cantidad": reserva["cantidad"],
         "estado": reserva["estado"],
         "creada_en": reserva["creada_en"].isoformat(),
+        "actualizada_en": reserva.get(
+            "actualizada_en",
+            reserva["creada_en"],
+        ).isoformat(),
         "vence_en": reserva["vence_en"].isoformat(),
     }
 
@@ -527,6 +599,42 @@ def leer_formulario(
     }
 
 
+def leer_imagen_producto(archivo):
+    if archivo is None or not archivo.filename:
+        return {}
+    contenido = archivo.stream.read(MAX_IMAGEN_BYTES + 1)
+    if len(contenido) > MAX_IMAGEN_BYTES:
+        abort(400, description="La imagen no puede superar 5 MB.")
+    try:
+        with Image.open(BytesIO(contenido)) as imagen:
+            if imagen.format not in {"JPEG", "PNG", "WEBP"}:
+                abort(
+                    400,
+                    description="La imagen debe ser JPG, PNG o WebP.",
+                )
+            if imagen.width * imagen.height > MAX_IMAGEN_PIXELES:
+                abort(
+                    400,
+                    description="La imagen excede el tamaño de píxeles permitido.",
+                )
+            imagen = ImageOps.exif_transpose(imagen)
+            imagen.load()
+            imagen.thumbnail((1600, 1600))
+            if imagen.mode != "RGB":
+                imagen = imagen.convert("RGB")
+            salida = BytesIO()
+            imagen.save(salida, format="JPEG", quality=85, optimize=True)
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+        abort(400, description="El archivo seleccionado no es una imagen válida.")
+    imagen_bytes = salida.getvalue()
+    if len(imagen_bytes) > MAX_IMAGEN_BYTES:
+        abort(400, description="La imagen optimizada no puede superar 5 MB.")
+    return {
+        "imagen": imagen_bytes,
+        "imagen_tipo": "image/jpeg",
+    }
+
+
 def validar_existencias_reservadas(datos, alumno):
     if datos["existencias"] < alumno.get("reservadas", 0):
         abort(
@@ -555,6 +663,11 @@ def inicio():
             0,
             int(producto.get("existencias", 0))
             - int(producto.get("reservadas", 0)),
+        )
+        producto["imagen_url"] = (
+            url_for("imagen_producto", id=producto["_id"])
+            if producto.get("imagen")
+            else None
         )
     return render_template("index.html", alumnos=lista)
 
@@ -650,7 +763,27 @@ def ficha_producto(id):
         int(producto.get("existencias", 0))
         - int(producto.get("reservadas", 0)),
     )
+    producto["imagen_url"] = (
+        url_for("imagen_producto", id=producto["_id"])
+        if producto.get("imagen")
+        else None
+    )
     return render_template("producto.html", producto=producto)
+
+
+@app.route("/producto/<id>/imagen")
+def imagen_producto(id):
+    producto = buscar_alumno(id)
+    if not producto.get("imagen"):
+        abort(404, description="Este producto no tiene una imagen de referencia.")
+    respuesta = send_file(
+        BytesIO(producto["imagen"]),
+        mimetype=producto.get("imagen_tipo", "image/jpeg"),
+        max_age=3600,
+        conditional=True,
+    )
+    respuesta.headers["X-Content-Type-Options"] = "nosniff"
+    return respuesta
 
 
 def enlace_ficha_producto(id):
@@ -682,13 +815,59 @@ def admin_panel():
             int(producto.get("existencias", 0))
             - int(producto.get("reservadas", 0)),
         )
-    return render_template("admin.html", alumnos=lista)
+        producto["cupos_disponibles"] = (
+            producto["disponibles"]
+            if producto.get("estado") == "Disponible"
+            else 0
+        )
+    unidades_por_producto = {
+        str(elemento["_id"]): elemento["unidades"]
+        for elemento in reservas.aggregate([
+            {
+                "$match": {
+                    "creada_en": {"$gte": ahora_utc() - timedelta(days=30)},
+                }
+            },
+            {
+                "$group": {
+                    "_id": "$producto_id",
+                    "unidades": {"$sum": "$cantidad"},
+                }
+            },
+        ])
+    }
+    for producto in lista:
+        producto["demanda"] = unidades_por_producto.get(str(producto["_id"]), 0)
+    lista_demanda = sorted(
+        lista,
+        key=lambda producto: (-producto["demanda"], producto["nombre"].casefold()),
+    )
+    recientes = list(
+        reservas.find().sort("actualizada_en", -1).limit(12)
+    )
+    for reserva in recientes:
+        actualizada = reserva.get("actualizada_en") or reserva.get("creada_en")
+        reserva["actualizada_texto"] = formatear_fecha_movimiento(actualizada)
+    return render_template(
+        "admin.html",
+        alumnos=lista,
+        recientes=recientes,
+        demanda=lista_demanda,
+    )
+
+
+def formatear_fecha_movimiento(fecha):
+    if fecha.tzinfo is None:
+        fecha = fecha.replace(tzinfo=timezone.utc)
+    texto = fecha.astimezone().strftime("%d/%m/%y, %I:%M %p")
+    return texto.replace("AM", "a.m.").replace("PM", "p.m.")
 
 
 @app.route("/agregar", methods=["POST"])
 @requiere_admin
 def agregar():
     datos = leer_formulario()
+    datos.update(leer_imagen_producto(request.files.get("imagen")))
     datos["reservadas"] = 0
     alumnos.insert_one(datos)
     return redirect(url_for("admin_panel"))
@@ -756,6 +935,7 @@ def error_mongo(error):
 @app.errorhandler(404)
 @app.errorhandler(405)
 @app.errorhandler(409)
+@app.errorhandler(413)
 @app.errorhandler(503)
 def error_peticion(error):
     if request.path.startswith("/api/"):
@@ -788,13 +968,16 @@ def api_reservas():
     if not isinstance(producto_id, str) or not ObjectId.is_valid(producto_id):
         abort(400, description="La clave del producto no es válida.")
     producto_object_id = ObjectId(producto_id)
+    producto = alumnos.find_one({"_id": producto_object_id})
+    if producto is None:
+        abort(404, description="Este producto ya no existe.")
+    usuario = obtener_usuario_actual()
+    if usuario is None:
+        abort(401, description="Inicia sesión para reservar un producto.")
     ahora = ahora_utc()
-    filtro_reserva = {
-        "reserva_id": reserva_id,
-        "producto_id": producto_object_id,
-    }
     nueva_reserva_id = ObjectId()
     vence_en = ahora + timedelta(minutes=DURACION_RESERVA_MINUTOS)
+    folio = crear_folio(nueva_reserva_id, ahora)
 
     def reservar(sesion):
         resultado = alumnos.update_one(
@@ -813,20 +996,22 @@ def api_reservas():
         )
         if resultado.modified_count != 1:
             return None
-        reservas.update_one(
-            filtro_reserva,
-            {
-                "$inc": {"cantidad": cantidad},
-                "$set": {"estado": "activa", "vence_en": vence_en},
-                "$setOnInsert": {
-                    "_id": nueva_reserva_id,
-                    "creada_en": ahora,
-                },
-            },
-            upsert=True,
-            session=sesion,
-        )
-        return reservas.find_one(filtro_reserva, session=sesion)
+        nueva_reserva = {
+            "_id": nueva_reserva_id,
+            "folio": folio,
+            "reserva_id": reserva_id,
+            "usuario_id": usuario["_id"],
+            "visitante": usuario["nombre"],
+            "producto_id": producto_object_id,
+            "producto": producto["nombre"],
+            "cantidad": cantidad,
+            "estado": "activa",
+            "creada_en": ahora,
+            "actualizada_en": ahora,
+            "vence_en": vence_en,
+        }
+        reservas.insert_one(nueva_reserva, session=sesion)
+        return nueva_reserva
 
     reserva = ejecutar_transaccion(reservar)
     if reserva is None:
@@ -867,16 +1052,107 @@ def api_cancelar_reserva(id):
         )
         if resultado.modified_count != 1:
             raise RuntimeError("No se pudo liberar el inventario de la reserva.")
-        reservas.delete_one(
+        actualizado = reservas.update_one(
             {"_id": actual["_id"], "estado": "activa"},
+            {
+                "$set": {
+                    "estado": "cancelada",
+                    "actualizada_en": ahora_utc(),
+                }
+            },
             session=sesion,
         )
+        if actualizado.modified_count != 1:
+            raise RuntimeError("No se pudo registrar la cancelación de la reserva.")
         return True
 
     resultado_cancelacion = ejecutar_transaccion(cancelar)
     if not resultado_cancelacion:
         abort(404, description="La reserva ya no está activa.")
     return "", 204
+
+
+@app.route("/validador")
+@requiere_admin
+def validador():
+    return render_template("validador.html")
+
+
+@app.route("/api/admin/reservas/validar", methods=["POST"])
+@requiere_admin
+def api_validar_reserva():
+    datos = request.get_json(silent=True)
+    folio = datos.get("folio") if isinstance(datos, dict) else None
+    if isinstance(folio, str):
+        folio = folio.strip().upper()
+    if not isinstance(folio, str) or not folio or len(folio) > 48:
+        abort(400, description="Ingresa un folio válido.")
+    reserva = reservas.find_one({"folio": folio, "estado": "activa"})
+    if reserva is None:
+        abort(404, description="No hay una reserva activa con ese folio.")
+
+    def utilizar(sesion):
+        actual = reservas.find_one(
+            {
+                "_id": reserva["_id"],
+                "estado": "activa",
+                "vence_en": {"$gt": ahora_utc()},
+            },
+            session=sesion,
+        )
+        if actual is None:
+            return False
+        resultado = alumnos.update_one(
+            {
+                "_id": actual["producto_id"],
+                "existencias": {"$gte": actual["cantidad"]},
+                "reservadas": {"$gte": actual["cantidad"]},
+            },
+            {
+                "$inc": {
+                    "existencias": -actual["cantidad"],
+                    "reservadas": -actual["cantidad"],
+                }
+            },
+            session=sesion,
+        )
+        if resultado.modified_count != 1:
+            raise RuntimeError("No se pudo descontar el inventario reservado.")
+        actualizado = reservas.update_one(
+            {"_id": actual["_id"], "estado": "activa"},
+            {
+                "$set": {
+                    "estado": "utilizada",
+                    "actualizada_en": ahora_utc(),
+                }
+            },
+            session=sesion,
+        )
+        if actualizado.modified_count != 1:
+            raise RuntimeError("No se pudo registrar la reserva como utilizada.")
+        return True
+
+    if not ejecutar_transaccion(utilizar):
+        abort(409, description="La reserva venció o ya fue procesada.")
+    return jsonify({
+        "folio": reserva["folio"],
+        "producto": reserva.get("producto", "Producto"),
+        "visitante": reserva.get("visitante", "Visitante"),
+        "cantidad": reserva["cantidad"],
+        "estado": "utilizada",
+    })
+
+
+@app.route("/service-worker.js")
+def service_worker():
+    respuesta = send_from_directory(
+        app.static_folder,
+        "service-worker.js",
+        mimetype="application/javascript",
+    )
+    respuesta.headers["Service-Worker-Allowed"] = "/"
+    respuesta.headers["Cache-Control"] = "no-cache"
+    return respuesta
 
 
 @app.route("/ayuda")
@@ -889,7 +1165,7 @@ def producto_json(producto):
     existencias = producto.get("existencias", 0)
     reservadas = producto.get("reservadas", 0)
     precio_centavos = obtener_precio_centavos(producto)
-    return {
+    datos = {
         "id": str(producto["_id"]),
         "nombre": producto["nombre"],
         "categoria": producto["categoria"],
@@ -900,6 +1176,12 @@ def producto_json(producto):
         "reservadas": reservadas,
         "disponibles": max(0, existencias - reservadas),
     }
+    if producto.get("imagen"):
+        datos["imagen_url"] = url_for(
+            "imagen_producto",
+            id=producto["_id"],
+        )
+    return datos
 
 
 def leer_json(existencias_actuales=0, precio_actual_centavos=0):
