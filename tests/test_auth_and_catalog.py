@@ -7,6 +7,7 @@ from unittest.mock import patch
 from bson import ObjectId
 from flask import render_template
 from PIL import Image
+from pymongo.errors import ServerSelectionTimeoutError
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequest
 from werkzeug.security import generate_password_hash
@@ -111,6 +112,21 @@ class AutenticacionTests(unittest.TestCase):
                     },
                 )
         self.assertEqual(respuesta.status_code, 403)
+
+
+class ErrorBaseDatosTests(unittest.TestCase):
+    def test_registra_tipo_de_error_mongo_sin_exponerlo_al_usuario(self):
+        error = ServerSelectionTimeoutError("detalle interno")
+        with patch("app.inicializar_base_datos", side_effect=error):
+            with self.assertLogs(flask_app.logger.name, level="ERROR") as registros:
+                respuesta = flask_app.test_client().get("/")
+
+        self.assertEqual(respuesta.status_code, 503)
+        self.assertIn(
+            "ServerSelectionTimeoutError",
+            "\n".join(registros.output),
+        )
+        self.assertNotIn("detalle interno", respuesta.get_data(as_text=True))
 
 
 class CatalogoTests(unittest.TestCase):

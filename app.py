@@ -923,6 +923,11 @@ def eliminar(id):
 
 @app.errorhandler(PyMongoError)
 def error_mongo(error):
+    app.logger.error(
+        "Error de MongoDB en %s: %s",
+        request.endpoint,
+        type(error).__name__,
+    )
     mensaje = "No fue posible conectar con la base de datos."
     if request.path.startswith("/api/"):
         return jsonify({"error": mensaje}), 503
